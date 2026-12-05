@@ -3634,9 +3634,15 @@ private struct GPSExpandedReadings: View {
                                       height: cardHeight)
                     } else {
                         telemetryTile("SOC",
-                                      value: live.map { "\($0.soc)%" } ?? "—%",
-                                      fraction: live.map { Double($0.soc) / 100.0 },
-                                      showsBar: true, height: cardHeight)
+                                      value: vehicleMode == EcoVehicleMode.sevcon.rawValue
+                                        ? (sevcon.batteryEstimate.soc.map { String(format: "~%.0f%%", $0 * 100) } ?? "—%")
+                                        : (live.map { "\($0.soc)%" } ?? "—%"),
+                                      fraction: vehicleMode == EcoVehicleMode.sevcon.rawValue
+                                        ? sevcon.batteryEstimate.soc : live.map { Double($0.soc) / 100.0 },
+                                      showsBar: true,
+                                      scaleLabel: vehicleMode == EcoVehicleMode.sevcon.rawValue
+                                        ? (sevcon.batteryEstimate.uncertainCoverage || sevcon.batteryEstimate.possibleCharge ? "Stima da verificare" : "Stima CAN") : nil,
+                                      height: cardHeight)
 
                         telemetryTile("V BAT",
                                       value: vehicleMode == EcoVehicleMode.sevcon.rawValue
@@ -3648,11 +3654,14 @@ private struct GPSExpandedReadings: View {
                                       showsBar: true, height: cardHeight)
 
                         telemetryTile("AUT",
-                                      value: autonomy.map {
-                                          String(format: "%.0f km", $0.kilometers)
-                                      } ?? "— km",
-                                      fraction: autonomy?.fractionOfFull,
-                                      showsBar: true, height: cardHeight)
+                                      value: vehicleMode == EcoVehicleMode.sevcon.rawValue
+                                        ? (sevcon.batteryEstimate.remainingKm.map { String(format: "~%.0f km", $0) } ?? "— km")
+                                        : (autonomy.map { String(format: "%.0f km", $0.kilometers) } ?? "— km"),
+                                      fraction: vehicleMode == EcoVehicleMode.sevcon.rawValue
+                                        ? sevcon.batteryEstimate.soc : autonomy?.fractionOfFull,
+                                      showsBar: true,
+                                      scaleLabel: vehicleMode == EcoVehicleMode.sevcon.rawValue ? "Stima con riserva" : nil,
+                                      height: cardHeight)
                     }
 
                     telemetryTile("TRIP",

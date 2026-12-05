@@ -212,6 +212,72 @@ private enum EcoSetupSection: String, CaseIterable, Identifiable {
     }
 }
 
+
+private struct CANBatteryEstimateSettings: View {
+    @EnvironmentObject private var sevcon: EMTSevconReader
+    @State private var nominal = 45.0
+    @State private var usable = 45.0
+    @State private var volts = 60.0
+    @State private var chemistry = "Non definita"
+    @State private var consumption = 54.0
+    @State private var reserve = 10.0
+    @State private var manualPercent = 80.0
+    @State private var confirmSync = false
+    @State private var targetPercent = 100.0
+    private var estimate: EMTBatteryEstimate { sevcon.batteryEstimate }
+    var body: some View {
+        Section("Batteria CAN · stima SOC e autonomia") {
+            LabeledContent("Carica residua", value: estimate.soc.map { String(format: "~%.0f%%", $0 * 100) } ?? "Da sincronizzare")
+            LabeledContent("Autonomia stimata", value: estimate.remainingKm.map { String(format: "~%.0f km", $0) } ?? "—")
+            LabeledContent("Consumo di riferimento", value: String(format: "%.0f Wh/km", estimate.whPerKm))
+            Text(estimate.learnedWhPerKm == nil ? "Consumo iniziale impostato; apprendimento dopo almeno 1 km di ruota rilevato." : "Consumo netto stimato da corrente, tensione e distanza ruota CAN; comprende la rigenerazione.")
+                .font(.caption).foregroundStyle(.secondary)
+            if estimate.possibleCharge {
+                Label("Possibile ricarica durante la disconnessione. Conferma la carica reale.", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange).font(.footnote)
+            } else if estimate.uncertainCoverage {
+                Text("Intervallo senza telemetria: la stima potrebbe non comprendere ricariche o consumi non osservati.")
+                    .font(.footnote).foregroundStyle(.orange)
+            }
+            Stepper(String(format: "Capacità nominale %.0f Ah", nominal), value: $nominal, in: 1...500, step: 1)
+            Stepper(String(format: "Capacità utilizzabile %.0f Ah", usable), value: $usable, in: 1...max(1, nominal), step: 1)
+            Stepper(String(format: "Tensione nominale %.1f V", volts), value: $volts, in: 12...120, step: 0.1)
+            Picker("Chimica", selection: $chemistry) {
+                ForEach(["Non definita", "LiFePO4", "Li-ion NMC/NCA", "Piombo", "Altro"], id: \.self) { Text($0) }
+            }
+            Stepper(String(format: "Consumo iniziale %.0f Wh/km", consumption), value: $consumption, in: 10...300, step: 1)
+            Stepper(String(format: "Riserva autonomia %.0f%%", reserve), value: $reserve, in: 0...30, step: 1)
+            Button("Salva configurazione batteria") {
+                sevcon.configureBattery(nominal: nominal, usable: min(usable, nominal), volts: volts,
+                    chemistry: chemistry, consumption: consumption, reserve: reserve)
+            }.buttonStyle(.bordered)
+            Text("Modificare capacità, tensione o chimica annulla il riferimento SOC precedente. Salva prima di sincronizzare.")
+                .font(.caption).foregroundStyle(.secondary)
+            Button("Batteria carica · 100%") { targetPercent = 100; confirmSync = true }
+                .buttonStyle(.borderedProminent)
+            HStack {
+                Slider(value: $manualPercent, in: 0...100, step: 1)
+                Text(String(format: "%.0f%%", manualPercent)).monospacedDigit()
+            }
+            Button("Sincronizza carica parziale") { targetPercent = manualPercent; confirmSync = true }
+                .buttonStyle(.bordered)
+            Text("A quadro spento la ricarica non è misurabile. Il confronto a riposo segnala soltanto un possibile aumento di tensione. Non aggiorna il SOC da solo. SOC riferito alla capacità utilizzabile, non a una misura BMS.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .onAppear {
+            nominal = estimate.nominalAh; usable = estimate.usableAh; volts = estimate.nominalV
+            chemistry = estimate.chemistry; consumption = estimate.initialWhPerKm; reserve = estimate.reservePercent
+        }
+        .onChange(of: nominal) { _, value in usable = min(usable, value) }
+        .confirmationDialog("Confermi la carica effettiva?", isPresented: $confirmSync, titleVisibility: .visible) {
+            Button(String(format: "Imposta %.0f%%", targetPercent)) { sevcon.synchronizeBattery(percent: targetPercent) }
+            Button("Annulla", role: .cancel) {}
+        } message: {
+            Text("Operazione locale in EMT. Non ricarica la batteria e non modifica la centralina.")
+        }
+    }
+}
+
 struct EcoSettingsView: View {
     @EnvironmentObject private var sevcon: EMTSevconReader
     @AppStorage("ecojumbo.can.circumference") private var canCircumference = Double.pi * ((13 * 25.4 + 2 * 130 * 0.60) / 1000)
@@ -428,6 +494,7 @@ struct EcoSettingsView: View {
                     LabeledContent("Picco assorbimento", value: String(format: "%.1f A", sevcon.peakDraw))
                     LabeledContent("Picco recupero", value: String(format: "%.1f A", sevcon.peakRegen))
                 }
+                CANBatteryEstimateSettings()
             }
             if vehicleMode == EcoVehicleMode.universal.rawValue {
                 Section("Carburante stimato") {

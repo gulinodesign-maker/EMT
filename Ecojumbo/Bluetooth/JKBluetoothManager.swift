@@ -216,6 +216,102 @@ final class JKBluetoothManager: NSObject, ObservableObject, @preconcurrency CBCe
 }
 
 
+
+// BEGIN CAN BATTERY MODEL 144
+// Local estimate only. No controller/BMS dependency.
+struct EMTBatteryEstimate: Codable {
+    var nominalAh = 45.0
+    var usableAh = 45.0
+    var nominalV = 60.0
+    var chemistry = "Non definita"
+    var initialWhPerKm = 54.0
+    var reservePercent = 10.0
+    var remainingAh: Double?
+    var lastAnchor: Date?
+    var lastSample: Date?
+    var uncertainCoverage = false
+    var possibleCharge = false
+    var restVoltage: Double?
+    var restAt: Date?
+    // Exponentially weighted wheel-distance/energy, with roughly 10 km memory.
+    var recentKm = 0.0
+    var recentWh = 0.0
+    var observedKm = 0.0
+    var soc: Double? { remainingAh.map { min(1, max(0, $0 / usableAh)) } }
+    var learnedWhPerKm: Double? {
+        guard observedKm >= 1, recentKm >= 0.5 else { return nil }
+        let value = recentWh / recentKm
+        return value.isFinite && (10...300).contains(value) ? value : nil
+    }
+    var whPerKm: Double { learnedWhPerKm ?? initialWhPerKm }
+    var remainingKm: Double? {
+        guard let remainingAh else { return nil }
+        return max(0, remainingAh - usableAh * reservePercent / 100) * nominalV / whPerKm
+    }
+    var valid: Bool {
+        guard nominalAh.isFinite, usableAh.isFinite, nominalV.isFinite,
+              (1...500).contains(nominalAh), (1...nominalAh).contains(usableAh),
+              (12...120).contains(nominalV), initialWhPerKm.isFinite, (10...300).contains(initialWhPerKm),
+              reservePercent.isFinite, (0...30).contains(reservePercent),
+              recentKm.isFinite, recentKm >= 0, recentWh.isFinite,
+              observedKm.isFinite, observedKm >= 0 else { return false }
+        if let remainingAh, !remainingAh.isFinite || !(0...usableAh).contains(remainingAh) { return false }
+        if let restVoltage, !restVoltage.isFinite || !(0...160).contains(restVoltage) { return false }
+        return true
+    }
+    mutating func configure(nominal: Double, usable: Double, volts: Double, chemistry: String,
+                            consumption: Double, reserve: Double) {
+        var next = self
+        next.nominalAh = nominal; next.usableAh = usable; next.nominalV = volts
+        next.chemistry = chemistry; next.initialWhPerKm = consumption; next.reservePercent = reserve
+        let changedPack = nominal != nominalAh || usable != usableAh || volts != nominalV || chemistry != self.chemistry
+        if changedPack {
+            next.remainingAh = nil; next.lastAnchor = nil; next.lastSample = nil
+            next.recentWh = 0; next.recentKm = 0; next.observedKm = 0
+            next.restVoltage = nil; next.restAt = nil; next.possibleCharge = false; next.uncertainCoverage = false
+        }
+        if next.valid { self = next }
+    }
+    mutating func synchronize(percent: Double, at: Date) {
+        guard percent.isFinite, (0...100).contains(percent) else { return }
+        remainingAh = usableAh * percent / 100
+        lastAnchor = at; lastSample = nil
+        possibleCharge = false; uncertainCoverage = false
+        restVoltage = nil; restAt = nil
+    }
+    mutating func integrateCharge(amps: Double, seconds: Double, at: Date) {
+        guard amps.isFinite, seconds.isFinite, seconds > 0, seconds <= 2.5 else { return }
+        if let remainingAh {
+            // Positive = discharge; negative = regeneration. Charge acceptance is estimated.
+            self.remainingAh = min(usableAh, max(0, remainingAh - amps * seconds / 3600))
+        }
+        lastSample = at
+    }
+    mutating func integrateRange(watts: Double, km: Double, seconds: Double) {
+        guard watts.isFinite, km.isFinite, km >= 0, seconds.isFinite,
+              seconds > 0, seconds <= 2.5 else { return }
+        let decay = exp(-km / 10)
+        recentKm = recentKm * decay + km
+        recentWh = recentWh * decay + watts * seconds / 3600
+        observedKm += km
+        // Limit pathological accumulation while stationary.
+        recentWh = min(3000, max(-3000, recentWh))
+    }
+    mutating func noteGap() {
+        if remainingAh != nil && lastSample != nil { uncertainCoverage = true }
+    }
+    mutating func observeRest(volts: Double, at: Date, previous: (Double, Date)?) {
+        guard volts.isFinite, (1...160).contains(volts) else { return }
+        if let previous, at.timeIntervalSince(previous.1) >= 300,
+           volts - previous.0 >= 2.0 {
+            possibleCharge = true; if remainingAh != nil { uncertainCoverage = true }
+        }
+        // Never derive an absolute SOC or automatically increase SOC from voltage.
+        restVoltage = volts; restAt = at
+    }
+}
+// END CAN BATTERY MODEL 144
+
 // EMT 143: telemetry only, with the single documented session authentication
 // used on this exact Ecojumbo in SEVCON Manager. No configuration downloads,
 // NMT commands, persistence commands or arbitrary CAN transmit interface.
@@ -235,6 +331,80 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
     @Published private(set) var accessLevel: Int?
     @Published private(set) var telemetryActive = false
     @Published private(set) var authenticationStatus = "Non verificata"
+    @Published private(set) var batteryEstimate = EMTSevconReader.loadBatteryEstimate()
+    private static let batteryKey = "ecojumbo.can.batteryEstimate.v1"
+    private var chargeSample: (date: Date, amps: Double)?
+    private var rangeSample: (date: Date, watts: Double, speed: Double)?
+    private var lastBatterySave = Date.distantPast
+    private var previousRest: (Double, Date)?
+    private var restWindow: (Date, Double)?
+    private var restChecked = false
+    private static func loadBatteryEstimate() -> EMTBatteryEstimate {
+        guard let data = UserDefaults.standard.data(forKey: batteryKey),
+              var estimate = try? JSONDecoder().decode(EMTBatteryEstimate.self, from: data),
+              estimate.valid else { return EMTBatteryEstimate() }
+        estimate.noteGap()
+        return estimate
+    }
+    private func persistBattery(force: Bool = false) {
+        let now = Date()
+        guard force || now.timeIntervalSince(lastBatterySave) >= 5 else { return }
+        if let data = try? JSONEncoder().encode(batteryEstimate) {
+            UserDefaults.standard.set(data, forKey: Self.batteryKey)
+            lastBatterySave = now
+        }
+    }
+    func configureBattery(nominal: Double, usable: Double, volts: Double, chemistry: String,
+                          consumption: Double, reserve: Double) {
+        batteryEstimate.configure(nominal: nominal, usable: usable, volts: volts,
+                                  chemistry: chemistry, consumption: consumption, reserve: reserve)
+        if batteryEstimate.lastAnchor == nil {
+            chargeSample = nil; rangeSample = nil; restWindow = nil; previousRest = nil
+        }
+        persistBattery(force: true)
+    }
+    func synchronizeBattery(percent: Double) {
+        batteryEstimate.synchronize(percent: percent, at: Date())
+        chargeSample = nil; rangeSample = nil; restWindow = nil; previousRest = nil
+        persistBattery(force: true)
+    }
+    private func updateBattery(amps: Double, now: Date) {
+        if let previous = chargeSample {
+            let dt = now.timeIntervalSince(previous.date)
+            if dt > 0 && dt <= 2.5 {
+                batteryEstimate.integrateCharge(amps: (previous.amps + amps) / 2, seconds: dt, at: now)
+            } else { batteryEstimate.noteGap() }
+        }
+        if chargeSample == nil, let anchor = batteryEstimate.lastAnchor,
+           now.timeIntervalSince(batteryEstimate.lastSample ?? anchor) > 300 {
+            batteryEstimate.uncertainCoverage = true
+        }
+        chargeSample = (now, amps)
+        let stored = UserDefaults.standard.double(forKey: "ecojumbo.can.circumference")
+        let circumference = (0.5...3.5).contains(stored) ? stored : Double.pi * ((13 * 25.4 + 2 * 130 * 0.60) / 1000)
+        if let voltage, let vt = voltageAt, let rt = rpmAt, let rpm,
+           now.timeIntervalSince(vt) <= 1.5, now.timeIntervalSince(rt) <= 1.5 {
+            let speed = abs(rpm) * circumference * 0.06
+            let watts = voltage * amps
+            if let previous = rangeSample {
+                let dt = now.timeIntervalSince(previous.date)
+                if dt > 0 && dt <= 2.5 {
+                    let km = (previous.speed + speed) / 2 * dt / 3600
+                    batteryEstimate.integrateRange(watts: (previous.watts + watts) / 2, km: km, seconds: dt)
+                }
+            }
+            rangeSample = (now, watts, speed)
+            if abs(amps) <= 1, abs(rpm) <= 1 {
+                if let rest = restWindow, abs(rest.1 - voltage) <= 0.3 {
+                    if now.timeIntervalSince(rest.0) >= 10 {
+                        batteryEstimate.observeRest(volts: voltage, at: now, previous: restChecked ? nil : previousRest)
+                        restChecked = true
+                    }
+                } else { restWindow = (now, voltage) }
+            } else { restWindow = nil }
+        } else { rangeSample = nil; restWindow = nil }
+        persistBattery()
+    }
     private static let service = CBUUID(string: "4FAFC201-1FB5-459E-8FCC-C5C9C331914B")
     private static let rx = CBUUID(string: "BEB5484A-36E1-4688-B7F5-EA07361B26A8")
     private static let tx = CBUUID(string: "BEB5483E-36E1-4688-B7F5-EA07361B26A8")
@@ -292,6 +462,8 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
         if !ready { status = "Attendo firmware Waveshare" }
     }
     private func clearLive() {
+        if chargeSample != nil { batteryEstimate.noteGap(); persistBattery(force: true) }
+        chargeSample = nil; rangeSample = nil; restWindow = nil
         rpm = nil; voltage = nil; current = nil; lastPower = nil
         rpmAt = nil; voltageAt = nil; currentAt = nil; telemetryActive = false
     }
@@ -323,6 +495,11 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
         guard active else { return }
         clearLink()
         terminal = false; attemptAt = Date()
+        previousRest = nil
+        if let volts = batteryEstimate.restVoltage, let date = batteryEstimate.restAt {
+            previousRest = (volts, date)
+        }
+        restChecked = false
         status = "Ricerca Waveshare"
         central = CBCentralManager(delegate: self, queue: .main)
         timer = Task { [weak self] in
@@ -550,6 +727,7 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
             else {
                 let amps = Double(Int16(bitPattern: low)) / 16
                 current = amps; currentAt = now
+                updateBattery(amps: amps, now: now)
                 peakDraw = max(peakDraw, amps); peakRegen = min(peakRegen, amps)
                 if let power = watts, let vt = voltageAt, now.timeIntervalSince(vt) <= 1.5 {
                     if let last = lastPower {
