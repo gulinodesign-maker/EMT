@@ -59,15 +59,19 @@ struct EcojumboApp: App {
                 .onAppear {
                     UIApplication.shared.isIdleTimerDisabled = true
                     powerMotion.start()
+                    if vehicleMode == EcoVehicleMode.sevcon.rawValue && scenePhase == .active && !sevcon.active { sevcon.start() }
                 }
                 .onChange(of: vehicleMode) { _, mode in
-                    if mode != EcoVehicleMode.sevcon.rawValue { sevcon.stop() }
+                    if mode == EcoVehicleMode.sevcon.rawValue {
+                        if scenePhase == .active { sevcon.start() }
+                    } else { sevcon.stop() }
                 }
                 .onChange(of: scenePhase) { _, phase in
                     UIApplication.shared.isIdleTimerDisabled = (phase == .active)
                     if phase == .active {
                         gps.retryLocation()
                         powerMotion.start()
+                        if vehicleMode == EcoVehicleMode.sevcon.rawValue && !sevcon.active { sevcon.start() }
                     } else {
                         powerMotion.stop()
                         sevcon.stop()
@@ -76,6 +80,7 @@ struct EcojumboApp: App {
                 .onDisappear {
                     UIApplication.shared.isIdleTimerDisabled = false
                     powerMotion.stop()
+                    sevcon.stop()
                 }
         }
     }

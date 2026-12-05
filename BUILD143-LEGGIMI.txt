@@ -1,0 +1,2 @@
+EMT 1.0 (143)
+CAN automatico in foreground, tasto centralina distinto da Bluetooth. Stato bridge, identità, firmware, accesso e telemetria. Sequenza sessione limitata a 5000:03/02, verificata su SEVCON Manager, nessuna scrittura configurazione. Stop su rifiuto o esito login incerto. Riconnessione su timeout o perdita collegamento, dati obsoleti eliminati. Scale provvisorie, nessuna stima SOC aggiunta. Cockpit non modificato. Test hardware richiesto.

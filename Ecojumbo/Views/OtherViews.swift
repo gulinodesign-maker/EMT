@@ -404,9 +404,17 @@ struct EcoSettingsView: View {
             if vehicleMode == EcoVehicleMode.sevcon.rawValue {
                 Section("SEVCON CAN · Waveshare") {
                     Text(sevcon.status)
-                    Button(sevcon.active ? "Scollega CAN" : "Collega Waveshare") {
-                        if sevcon.active { sevcon.stop() } else { sevcon.start() }
+                    LabeledContent("Bluetooth Waveshare", value: sevcon.bluetoothConnected ? "Connesso" : "Non connesso")
+                    LabeledContent("Centralina CAN", value: sevcon.canIdentified ? "Identificata" : "Non identificata")
+                    LabeledContent("Autenticazione", value: sevcon.authenticationStatus)
+                    LabeledContent("Telemetria", value: sevcon.telemetryActive ? "Dati aggiornati" : "In attesa")
+                    Button(sevcon.active ? "Scollega Bluetooth" : "Collega Bluetooth") {
+                        if sevcon.active { sevcon.stop() } else { sevcon.start(autoConnect: false) }
                     }
+                    Button("Connetti alla centralina") { sevcon.connectController() }
+                        .disabled(sevcon.telemetryActive)
+                    Text("Entrando in CAN, identificazione e autenticazione di sessione avvengono automaticamente. Il pulsante consente anche il tentativo manuale. Nessuna modifica di configurazione.")
+                        .font(.caption).foregroundStyle(.secondary)
                     Stepper(value: $canCircumference, in: 0.5...3.5, step: 0.005) {
                         Text(String(format: "Circonferenza ruota %.3f m", canCircumference))
                     }

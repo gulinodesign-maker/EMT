@@ -14,7 +14,10 @@ assert '0x96' in (root / 'Ecojumbo/Models/JKProtocol.swift').read_text()
 assert '0x97' in (root / 'Ecojumbo/Models/JKProtocol.swift').read_text()
 assert '0x96' in (root / 'Ecojumbo/Bluetooth/JKBluetoothManager.swift').read_text()
 assert '0x97' in (root / 'Ecojumbo/Bluetooth/JKBluetoothManager.swift').read_text()
-assert 'SEVCON' not in ''.join(p.read_text() for p in files)
+assert 'EMTSevconReader' in (root / 'Ecojumbo/Bluetooth/JKBluetoothManager.swift').read_text()
+# Build 143: check that CAN session authentication is narrowly constrained.
+import runpy
+runpy.run_path(str(root / 'Tests/verify_can143.py'))
 assert (root / 'Ecojumbo/Assets.xcassets/AppIcon.appiconset/AppIcon.png').stat().st_size > 10000
 iconmeta = json.loads((root / 'Ecojumbo/Assets.xcassets/AppIcon.appiconset/Contents.json').read_text())
 assert iconmeta['images'][0]['size'] == '1024x1024'
