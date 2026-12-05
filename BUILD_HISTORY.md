@@ -9,6 +9,17 @@ L'aggiornamento usa il `GITHUB_TOKEN` del workflow, con privilegi limitati. Se `
 ## Registro automatico
 
 <!-- BUILD_HISTORY_AUTO_START -->
+<!-- EMT_RUN:47523713769:ATTEMPT:1 -->
+### 2026-12-05T13:12:10Z — CI #500 · main · tentativo 1
+
+- **Esecuzione:** [GitHub Actions 47523713769](https://github.com/gulinodesign-maker/EMT/actions/runs/47523713769); avvio 2026-12-05T13:12:10Z UTC; aggiornamento finale 2026-12-05T13:15:05Z UTC; registrazione 2026-12-05T13:15:13+00:00 UTC; evento push.
+- **Commit:** [8e2660de46ad](https://github.com/gulinodesign-maker/EMT/commit/8e2660de46ad10a7c18217428b8f91602d35195d); versione **1.0**; build **143**.
+- **Esito workflow:** **FAILURE**.
+- **Test automatici:** Controlli strutturali Python: **fase riuscita, workflow complessivo failure**; Test protocollo JK Bluetooth (sola lettura): **fase riuscita, workflow complessivo failure**; Test barre dinamiche: **fase riuscita, workflow complessivo failure**.
+- **Compilazione simulatore:** **FAILURE**.
+- **Errori rilevati:** Compila app per simulatore iOS (senza firma Apple). Dettagli nei log GitHub.
+- **File modificati nel commit:** BUILD143-LEGGIMI.txt, Ecojumbo.xcodeproj/project.pbxproj, Ecojumbo/Bluetooth/JKBluetoothManager.swift, Ecojumbo/EcojumboApp.swift, Ecojumbo/Views/OtherViews.swift, Tests/verify_can142.py, Tests/verify_can143.py, Tests/verify_package.py.
+
 <!-- EMT_RUN:47500318838:ATTEMPT:1 -->
 ### 2026-12-05T08:40:35Z — CI #499 · main · tentativo 1
 

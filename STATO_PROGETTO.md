@@ -662,8 +662,8 @@ Cockpit tachimetro GPS, mappe Apple MapKit e itinerari, indicazioni svolta, prof
 ## Ultima compilazione verificata e telemetria CI
 
 <!-- CI_STATUS_START -->
-<!-- CI_SOURCE_STARTED:2026-12-05T08:40:35Z -->
-**Ultimo run CI main registrato automaticamente:** versione **1.0 (142)**, commit 799fb15ac1d3, avvio 2026-12-05T08:40:35Z UTC, esito workflow **FAILURE**. [Passaggi verificabili e dettagli](https://github.com/gulinodesign-maker/EMT/actions/runs/47500318838). Consultare BUILD_HISTORY.md per esito effettivo di test e compilazione. Questo NON certifica upload, processing o distribuzione ai tester.
+<!-- CI_SOURCE_STARTED:2026-12-05T13:12:10Z -->
+**Ultimo run CI main registrato automaticamente:** versione **1.0 (143)**, commit 8e2660de46ad, avvio 2026-12-05T13:12:10Z UTC, esito workflow **FAILURE**. [Passaggi verificabili e dettagli](https://github.com/gulinodesign-maker/EMT/actions/runs/47523713769). Consultare BUILD_HISTORY.md per esito effettivo di test e compilazione. Questo NON certifica upload, processing o distribuzione ai tester.
 <!-- CI_STATUS_END -->
 
 Per tutti i run successivi, riusciti o falliti, consultare **[BUILD_HISTORY.md](BUILD_HISTORY.md)**. Il riquadro qui sopra è aggiornato solo per i run CI su `main` gestiti dal registratore, **non** per eventi App Store Connect.
