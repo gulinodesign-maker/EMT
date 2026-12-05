@@ -1283,6 +1283,9 @@ private struct OpenSpeedCluster: View {
     var navigationArrow: String? = nil
     var navigationInstruction: String? = nil
     var navigationDistance: String? = nil
+    var showsCANRPM = false
+    var canRPM: Double? = nil
+    var speedSource = "GPS"
 
     private var maneuverColor: Color {
         guard let navigationArrow else { return .white }
@@ -1420,7 +1423,7 @@ private struct OpenSpeedCluster: View {
                             .lineLimit(1)
                             .minimumScaleFactor(0.65)
                             .frame(width: d * 0.60, height: d * 0.285)
-                            .accessibilityLabel("Velocità GPS: \(Int(speed.rounded())) chilometri orari")
+                            .accessibilityLabel("Velocità \(speedSource): \(Int(speed.rounded())) chilometri orari")
                     } else {
                         Text("—")
                             .font(.system(size: d * 0.22, weight: .light))
@@ -1431,6 +1434,15 @@ private struct OpenSpeedCluster: View {
                     }
                 }
                 .position(x: d * 0.5, y: d * 0.495)
+
+                if showsCANRPM {
+                    Text(canRPM.map { String(format: "%.0f RPM", abs($0)) } ?? "— RPM")
+                        .font(.system(size: d * 0.033, weight: .medium))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .position(x: d * 0.50, y: d * 0.632)
+                        .accessibilityLabel("Giri ruota stimati")
+                }
 
                 // Chilometraggio TOTALE persistente, distinto dal Trip.
                 // Si trova all'interno del quadrante, subito sopra "km/h".
@@ -1898,6 +1910,12 @@ private struct GPSLowerGlow: View {
 // Le misure non sono simulate; la rotta MKDirections resta condivisa.
 @MainActor
 struct GPSCockpitDashboard: View {
+    @EnvironmentObject private var sevcon: EMTSevconReader
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage("ecojumbo.can.useGPS") private var canUseGPS = false
+    @AppStorage("ecojumbo.can.circumference") private var canCircumference = Double.pi * ((13 * 25.4 + 2 * 130 * 0.60) / 1000)
+    private var isCAN: Bool { vehicleMode == EcoVehicleMode.sevcon.rawValue }
+    private var selectedSpeed: Double? { isCAN && !canUseGPS ? sevcon.speed(circumference: canCircumference) : gps.currentSpeed(at: now) }
     @EnvironmentObject private var gps: GPSRideManager
     @EnvironmentObject private var bluetooth: JKBluetoothManager
     @EnvironmentObject private var powerMotion: EcoPowerMotionManager
@@ -1922,6 +1940,10 @@ struct GPSCockpitDashboard: View {
     // Scelta sorgente: BMS solo con pacchetto verificato e recente.
     // Se assente o scollegato, il LED usa l'inerzia; non genera watt.
     private func selectedPowerFlow(snapshot: JKSnapshot?, at now: Date) -> EcoPowerFlow {
+        if isCAN {
+            guard let watts = sevcon.watts else { return .neutral }
+            return watts > 30 ? .outgoing : (watts < -30 ? .incoming : .neutral)
+        }
         if vehicleMode == EcoVehicleMode.bms.rawValue, let snapshot {
             let watts = snapshot.power
             guard watts.isFinite else { return .neutral }
@@ -2059,9 +2081,9 @@ struct GPSCockpitDashboard: View {
                 // metallico) vengono tagliati TUTTI sul profilo del ponte kW.
                 // La maschera segue esattamente le curve di GPSLowerContour.
                 ZStack {
-                    OpenSpeedCluster(speed: gps.currentSpeed(at: now),
-                                     incomingPower: live.map { Swift.max(0, $0.power) },
-                                     outgoingPower: live.map { Swift.max(0, -$0.power) },
+                    OpenSpeedCluster(speed: selectedSpeed,
+                                     incomingPower: isCAN ? sevcon.watts.map { Swift.max(0, -$0) } : live.map { Swift.max(0, $0.power) },
+                                     outgoingPower: isCAN ? sevcon.watts.map { Swift.max(0, $0) } : live.map { Swift.max(0, -$0.power) },
                                      theme: theme,
                                      showsOdometer: true,
                                      odometerKm: gps.hasOdometer ? gps.totalKm : nil,
@@ -2069,12 +2091,14 @@ struct GPSCockpitDashboard: View {
                                      showsCircularPowerGauges: false,
                                      maximizesGPSSpeedScale: true,
                                      powerFlow: flow,
-                                     powerFlowUsesBMS: usesBMS,
+                                     powerFlowUsesBMS: usesBMS || (isCAN && sevcon.watts != nil),
                                      navigationArrow: maneuverSymbol,
                                      navigationInstruction: navigation.guidanceInstruction,
                                      navigationDistance: navigation.isNavigating &&
                                          navigation.guidanceDistanceMeters != nil
-                                         ? navigation.guidanceDistanceLabel : nil)
+                                         ? navigation.guidanceDistanceLabel : nil,
+                                     showsCANRPM: isCAN, canRPM: sevcon.rpm,
+                                     speedSource: isCAN && !canUseGPS ? "CAN stimata" : "GPS")
                         .frame(width: dialSize, height: dialSize)
                         .position(x: dialCenterX, y: h * 0.494)
                         .zIndex(25)
@@ -2108,7 +2132,7 @@ struct GPSCockpitDashboard: View {
                 // La misura JK ha segno opposto alla
                 // convenzione visualizzata (positivo = erogazione, negativo = recupero).
                 GPSCockpitPowerReading(d: dialSize,
-                                       powerWatts: live.map { -$0.power },
+                                       powerWatts: isCAN ? sevcon.watts : live.map { -$0.power },
                                        inertialFlow: vehicleMode == EcoVehicleMode.universal.rawValue
                                            ? flow : nil)
                     .position(x: dialCenterX, y: h * 0.494)
@@ -2146,6 +2170,25 @@ struct GPSCockpitDashboard: View {
                     .accessibilityHint(fullRangeKm >= 10
                         ? "Conferma il rifornimento e azzera la distanza stimata dal pieno"
                         : "Configura prima l'autonomia con un pieno nelle Impostazioni")
+                    .position(x: resetX, y: resetY - resetSide * 1.30)
+                    .zIndex(38)
+                }
+
+                if vehicleMode != EcoVehicleMode.universal.rawValue {
+                    Button {
+                        canUseGPS.toggle()
+                    } label: {
+                        Text(isCAN && !canUseGPS ? "CAN" : "GPS")
+                            .font(.system(size: resetSide * 0.24, weight: .semibold))
+                            .foregroundStyle(colorScheme == .light ? Color(white: 0.20) : .white.opacity(0.93))
+                            .frame(width: resetSide, height: resetSide)
+                            .background(colorScheme == .light ? Color.white.opacity(0.88) : Color.black.opacity(0.78), in: Circle())
+                            .overlay(Circle().stroke(theme.accent.opacity(0.72), lineWidth: 1.2))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!isCAN)
+                    .opacity(isCAN ? 1 : 0.45)
+                    .accessibilityLabel("Sorgente velocità: " + (isCAN && !canUseGPS ? "CAN stimata" : "GPS"))
                     .position(x: resetX, y: resetY - resetSide * 1.30)
                     .zIndex(38)
                 }
@@ -2195,6 +2238,8 @@ struct GPSCockpitDashboard: View {
 // Il contachilometri totale non viene mai azzerato.
 @MainActor
 private struct GPSTripResetControl: View {
+    @EnvironmentObject private var sevcon: EMTSevconReader
+    @AppStorage("ecojumbo.vehicle.mode") private var vehicleMode = EcoVehicleMode.bms.rawValue
     @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject private var gps: GPSRideManager
     let theme: CockpitTheme
@@ -2219,6 +2264,7 @@ private struct GPSTripResetControl: View {
             .contentShape(Circle())
             .onLongPressGesture(minimumDuration: 0.5) {
                 gps.resetTrip()
+                if vehicleMode == EcoVehicleMode.sevcon.rawValue { sevcon.resetTrip() }
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             }
         }
@@ -3506,6 +3552,7 @@ private struct EcoRangeEstimate {
 // Nessun valore fittizio viene usato quando BMS o GPS non sono disponibili.
 @MainActor
 private struct GPSExpandedReadings: View {
+    @EnvironmentObject private var sevcon: EMTSevconReader
     @Environment(\.colorScheme) private var colorScheme
     @EnvironmentObject private var gps: GPSRideManager
     @EnvironmentObject private var bluetooth: JKBluetoothManager
@@ -3592,8 +3639,12 @@ private struct GPSExpandedReadings: View {
                                       showsBar: true, height: cardHeight)
 
                         telemetryTile("V BAT",
-                                      value: live.map { String(format: "%.1f V", $0.voltage) } ?? "— V",
-                                      fraction: live.map { min(1, max(0, ($0.voltage - 50) / 23)) },
+                                      value: vehicleMode == EcoVehicleMode.sevcon.rawValue
+                                        ? (sevcon.voltage.map { String(format: "~%.1f V", $0) } ?? "— V")
+                                        : (live.map { String(format: "%.1f V", $0.voltage) } ?? "— V"),
+                                      fraction: vehicleMode == EcoVehicleMode.sevcon.rawValue
+                                        ? sevcon.voltage.map { min(1, max(0, ($0 - 50) / 23)) }
+                                        : live.map { min(1, max(0, ($0.voltage - 50) / 23)) },
                                       showsBar: true, height: cardHeight)
 
                         telemetryTile("AUT",

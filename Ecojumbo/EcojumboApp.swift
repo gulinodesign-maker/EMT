@@ -45,6 +45,8 @@ struct EcojumboApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var bluetooth = JKBluetoothManager()
     @StateObject private var gps = GPSRideManager()
+    @StateObject private var sevcon = EMTSevconReader()
+    @AppStorage("ecojumbo.vehicle.mode") private var vehicleMode = EcoVehicleMode.bms.rawValue
     @StateObject private var powerMotion = EcoPowerMotionManager()
 
     var body: some Scene {
@@ -52,10 +54,14 @@ struct EcojumboApp: App {
             EcojumboRootView()
                 .environmentObject(bluetooth)
                 .environmentObject(gps)
+                .environmentObject(sevcon)
                 .environmentObject(powerMotion)
                 .onAppear {
                     UIApplication.shared.isIdleTimerDisabled = true
                     powerMotion.start()
+                }
+                .onChange(of: vehicleMode) { _, mode in
+                    if mode != EcoVehicleMode.sevcon.rawValue { sevcon.stop() }
                 }
                 .onChange(of: scenePhase) { _, phase in
                     UIApplication.shared.isIdleTimerDisabled = (phase == .active)
@@ -64,6 +70,7 @@ struct EcojumboApp: App {
                         powerMotion.start()
                     } else {
                         powerMotion.stop()
+                        sevcon.stop()
                     }
                 }
                 .onDisappear {

@@ -16,6 +16,7 @@ enum EcoPowerSource: String, CaseIterable {
 enum EcoVehicleMode: String, CaseIterable, Identifiable {
     case bms = "BMS"
     case universal = "Universale"
+    case sevcon = "SEVCON CAN"
     var id: String { rawValue }
 }
 

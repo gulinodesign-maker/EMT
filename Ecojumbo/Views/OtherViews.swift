@@ -213,6 +213,9 @@ private enum EcoSetupSection: String, CaseIterable, Identifiable {
 }
 
 struct EcoSettingsView: View {
+    @EnvironmentObject private var sevcon: EMTSevconReader
+    @AppStorage("ecojumbo.can.circumference") private var canCircumference = Double.pi * ((13 * 25.4 + 2 * 130 * 0.60) / 1000)
+    @AppStorage("ecojumbo.can.useGPS") private var canUseGPS = false
     @EnvironmentObject private var gps: GPSRideManager
     @EnvironmentObject private var bluetooth: JKBluetoothManager
     @EnvironmentObject private var powerMotion: EcoPowerMotionManager
@@ -390,12 +393,33 @@ struct EcoSettingsView: View {
                         .tag(EcoVehicleMode.bms.rawValue)
                     Label("Universale", systemImage: "car.side.fill")
                         .tag(EcoVehicleMode.universal.rawValue)
+                    Text("CAN").tag(EcoVehicleMode.sevcon.rawValue)
                 }
                 .pickerStyle(.segmented)
                 EcoInfoIcon(title: "Modalità", message:
                     "BMS: letture elettriche JK reali e segnale di potenza del BMS, se disponibile. " +
                     "Universale: GPS e sensori inerziali iPhone, senza letture elettriche. " +
                     "Le impostazioni restano salvate quando cambi modalità.")
+            }
+            if vehicleMode == EcoVehicleMode.sevcon.rawValue {
+                Section("SEVCON CAN · Waveshare") {
+                    Text(sevcon.status)
+                    Button(sevcon.active ? "Scollega CAN" : "Collega Waveshare") {
+                        if sevcon.active { sevcon.stop() } else { sevcon.start() }
+                    }
+                    Stepper(value: $canCircumference, in: 0.5...3.5, step: 0.005) {
+                        Text(String(format: "Circonferenza ruota %.3f m", canCircumference))
+                    }
+                    Text("GPS e CAN vengono acquisiti insieme. RPM, tensione e corrente sono stime da calibrare. Nessuna scrittura di parametri; non usare come strumento di sicurezza.")
+                        .font(.caption)
+                    LabeledContent("GPS", value: gps.currentSpeed(at: Date()).map { String(format: "%.1f km/h", $0) } ?? "—")
+                    LabeledContent("CAN stimato", value: sevcon.speed(circumference: canCircumference).map { String(format: "%.1f km/h", $0) } ?? "—")
+                    LabeledContent("Corrente stimata", value: sevcon.current.map { String(format: "%+.1f A", $0) } ?? "—")
+                    LabeledContent("Energia erogata stimata", value: String(format: "%.3f kWh", sevcon.consumedKWh))
+                    LabeledContent("Energia recuperata stimata", value: String(format: "%.3f kWh", sevcon.recoveredKWh))
+                    LabeledContent("Picco assorbimento", value: String(format: "%.1f A", sevcon.peakDraw))
+                    LabeledContent("Picco recupero", value: String(format: "%.1f A", sevcon.peakRegen))
+                }
             }
             if vehicleMode == EcoVehicleMode.universal.rawValue {
                 Section("Carburante stimato") {
