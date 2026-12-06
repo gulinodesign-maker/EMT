@@ -1,0 +1,2 @@
+EMT 1.0 (147)
+Azioni CAN e Bluetooth affiancate, tre azioni batteria su una sola riga, icone bianche e dimensioni identiche. Parametri essenziali: capacità utilizzabile, tensione nominale, chimica, riserva. Nessuna tensione di riferimento da inserire. L'app apprende i punti tensione/SOC durante intervalli stabili a basso carico, solo con stima sincronizzata e senza lacune. Stima auto usa punti appresi coerenti e non extrapola; se insufficienti o curva piatta, nessuna percentuale inventata. Nessuna modifica al trasporto CAN o cockpit. Conserva SOC e configurazioni precedenti.

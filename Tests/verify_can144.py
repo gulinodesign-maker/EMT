@@ -11,7 +11,7 @@ assert 'updateBattery(amps: amps, now: now)' in b
 assert 'UserDefaults.standard.set(data, forKey: Self.batteryKey)' in b
 assert 'if dt > 0 && dt <= 2.5' in b
 assert 'CBPeripheral' not in model and '0x5000' not in model
-assert 'CURRENT_PROJECT_VERSION = 146;' in (r/'Ecojumbo.xcodeproj/project.pbxproj').read_text()
+assert 'CURRENT_PROJECT_VERSION = 147;' in (r/'Ecojumbo.xcodeproj/project.pbxproj').read_text()
 swift=shutil.which('swift')
 assert swift, 'Swift runtime required'
 with tempfile.TemporaryDirectory() as d:

@@ -256,21 +256,21 @@ private struct CANSetupAction: View {
     let symbol: String
     var prominent = false
     var body: some View {
-        HStack(spacing: 8) {
+        VStack(spacing: 5) {
             Image(systemName: symbol)
+                .font(.system(size: 19, weight: .semibold))
                 .symbolRenderingMode(.monochrome)
                 .foregroundStyle(Color.white)
-            Text(title).font(.subheadline.weight(.semibold))
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Color.white)
-                .lineLimit(2).minimumScaleFactor(0.8)
+                .lineLimit(1).minimumScaleFactor(0.65)
         }
-        .frame(maxWidth: .infinity, minHeight: 44)
-        .padding(.horizontal, 8)
-        .background(Color(white: prominent ? 0.24 : 0.16),
-                    in: RoundedRectangle(cornerRadius: 12))
+        .frame(maxWidth: .infinity)
+        .frame(height: 58)
+        .background(Color(white: 0.20), in: RoundedRectangle(cornerRadius: 12))
         .overlay {
-            RoundedRectangle(cornerRadius: 12)
-                .strokeBorder(Color.white.opacity(prominent ? 0.22 : 0.10), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 12).strokeBorder(Color.white.opacity(0.17), lineWidth: 1)
         }
         .contentShape(Rectangle())
     }
@@ -300,15 +300,16 @@ private struct CANConnectionSettings: View {
                 Spacer(minLength: 0)
             }
             .listRowSeparator(.hidden)
-            VStack(spacing: 8) {
+            HStack(spacing: 8) {
                 Button {
                     if sevcon.telemetryActive { sevcon.stop() }
                     else { sevcon.connectController() }
                 } label: {
-                    CANSetupAction(title: sevcon.telemetryActive ? "Disconnetti" : "Connetti alla centralina",
+                    CANSetupAction(title: sevcon.telemetryActive ? "Scollega CAN" : "Connetti CAN",
                                    symbol: sevcon.telemetryActive ? "power" : "link", prominent: true)
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(sevcon.telemetryActive ? "Disconnetti centralina" : "Connetti alla centralina")
                 Button {
                     if sevcon.active { sevcon.stop() } else { sevcon.start(autoConnect: false) }
                 } label: {
@@ -352,13 +353,9 @@ private struct CANValueWheel: View {
 
 private struct CANBatteryEstimateSettings: View {
     @EnvironmentObject private var sevcon: EMTSevconReader
-    @State private var nominal = 45.0
     @State private var usable = 45.0
     @State private var volts = 60.0
     @State private var chemistry = "Non definita"
-    @State private var lowV = 0.0
-    @State private var highV = 0.0
-    @State private var midV = 0.0
     @State private var autoMessage = ""
     @State private var autoPercent: Double?
     @State private var showAuto = false
@@ -368,6 +365,7 @@ private struct CANBatteryEstimateSettings: View {
     @State private var showBatteryParameters = false
     @State private var confirmSync = false
     @State private var targetPercent = 100.0
+    @State private var saved = false
     private var estimate: EMTBatteryEstimate { sevcon.batteryEstimate }
     var body: some View {
         Section("Batteria · stima") {
@@ -384,7 +382,7 @@ private struct CANBatteryEstimateSettings: View {
             if let soc = estimate.soc {
                 ProgressView(value: soc).tint(.primary)
             } else {
-                Text("Sincronizza la carica per iniziare.")
+                Text("Premi Pieno dopo la ricarica.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             if estimate.possibleCharge || estimate.uncertainCoverage {
@@ -406,13 +404,15 @@ private struct CANBatteryEstimateSettings: View {
                 } label: {
                     CANSetupAction(title: "Sincronizza %", symbol: "slider.horizontal.3")
                 }.buttonStyle(.plain)
+                Button {
+                    let result = sevcon.automaticSOCProposal()
+                    autoPercent = result.0; autoMessage = result.1; showAuto = true
+                } label: {
+                    CANSetupAction(title: "Stima auto", symbol: "wand.and.stars")
+                }.buttonStyle(.plain)
+                    .accessibilityLabel("Stima automatica")
             }
-            Button {
-                let result = sevcon.automaticSOCProposal()
-                autoPercent = result.0; autoMessage = result.1; showAuto = true
-            } label: {
-                CANSetupAction(title: "Stima automatica", symbol: "wand.and.stars")
-            }.buttonStyle(.plain)
+            .listRowSeparator(.hidden)
             if showPartial {
                 HStack {
                     Slider(value: $manualPercent, in: 0...100, step: 1)
@@ -423,23 +423,22 @@ private struct CANBatteryEstimateSettings: View {
         }
         Section("Avanzate") {
             DisclosureGroup(isExpanded: $showBatteryParameters) {
-                CANValueWheel(title: "Capacità nominale", unit: "Ah", value: $nominal, lower: 1, upper: 500, step: 1)
-                CANValueWheel(title: "Capacità utilizzabile", unit: "Ah", value: $usable, lower: 1, upper: max(1, nominal), step: 1)
+                CANValueWheel(title: "Capacità batteria", unit: "Ah", value: $usable, lower: 1, upper: 500, step: 1)
                 CANValueWheel(title: "Tensione nominale", unit: "V", value: $volts, lower: 12, upper: 120, step: 0.1)
                 Picker("Chimica", selection: $chemistry) {
                     ForEach(["Non definita", "LiFePO4", "Li-ion NMC/NCA", "Piombo", "Altro"], id: \.self) { Text($0) }
                 }
                 CANValueWheel(title: "Riserva autonomia", unit: "%", value: $reserve, lower: 0, upper: 30, step: 1)
-                CANValueWheel(title: "Riferimento 0% a riposo", unit: "V", value: $lowV, lower: 0, upper: 150, step: 0.1)
-                CANValueWheel(title: "Riferimento 50% a riposo", unit: "V", value: $midV, lower: 0, upper: 160, step: 0.1)
-                CANValueWheel(title: "Riferimento 100% a riposo", unit: "V", value: $highV, lower: 0, upper: 160, step: 0.1)
-                Text("Riferimenti facoltativi da dati del produttore o misure note: non scaricare la batteria per ottenerli. Per LiFePO4 servono tre riferimenti e la stima resta molto incerta.").font(.caption).foregroundStyle(.secondary)
-                Button("Salva configurazione batteria") {
-                    sevcon.configureBattery(nominal: nominal, usable: min(usable, nominal), volts: volts,
-                        chemistry: chemistry, consumption: estimate.initialWhPerKm, reserve: reserve)
-                    sevcon.configureVoltageReferences(low: lowV, high: highV, mid: midV > 0 ? midV : nil)
-                }
-                Text("Salva prima di sincronizzare. Cambiare capacità, tensione o chimica annulla il riferimento SOC. A quadro spento la ricarica non è misurabile; la tensione non determina automaticamente il SOC.")
+                Button {
+                    sevcon.configureBattery(nominal: usable == estimate.usableAh ? estimate.nominalAh : usable,
+                        usable: usable, volts: volts, chemistry: chemistry,
+                        consumption: estimate.initialWhPerKm, reserve: reserve)
+                    saved = true
+                } label: {
+                    CANSetupAction(title: "Salva", symbol: "checkmark")
+                }.buttonStyle(.plain)
+                if saved { Text("Salvato").font(.caption).foregroundStyle(.secondary) }
+                Text("Cambiare batteria richiede una nuova sincronizzazione.")
                     .font(.caption).foregroundStyle(.secondary)
             } label: {
                 Label {
@@ -453,11 +452,13 @@ private struct CANBatteryEstimateSettings: View {
             CANDiagnosticSettings()
         }
         .onAppear {
-            nominal = estimate.nominalAh; usable = estimate.usableAh; volts = estimate.nominalV
+            usable = estimate.usableAh; volts = estimate.nominalV
             chemistry = estimate.chemistry; reserve = estimate.reservePercent
-            lowV = estimate.calibratedLowV ?? 0; highV = estimate.calibratedHighV ?? 0; midV = estimate.calibratedMidV ?? 0
         }
-        .onChange(of: nominal) { _, value in usable = min(usable, value) }
+        .onChange(of: usable) { _, _ in saved = false }
+        .onChange(of: volts) { _, _ in saved = false }
+        .onChange(of: chemistry) { _, _ in saved = false }
+        .onChange(of: reserve) { _, _ in saved = false }
         .alert("Stima automatica", isPresented: $showAuto) {
             if let percent = autoPercent {
                 Button(String(format: "Usa circa %.0f%%", percent)) { sevcon.applyAutomaticSOC(percent: percent) }

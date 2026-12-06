@@ -225,9 +225,12 @@ struct EMTBatteryEstimate: Codable {
     var nominalV = 60.0
     var chemistry = "Non definita"
     var initialWhPerKm = 54.0 // legacy stored field; no longer used for range
-    var calibratedLowV: Double?
-    var calibratedHighV: Double?
-    var calibratedMidV: Double?
+    struct VoltagePoint: Codable {
+        let percent: Double
+        let volts: Double
+    }
+    // Optional for compatibility with saved estimates from older releases.
+    var learnedVoltagePoints: [VoltagePoint]?
     var reservePercent = 10.0
     var remainingAh: Double?
     var lastAnchor: Date?
@@ -269,33 +272,45 @@ struct EMTBatteryEstimate: Codable {
         next.chemistry = chemistry; next.initialWhPerKm = consumption; next.reservePercent = reserve
         let changedPack = nominal != nominalAh || usable != usableAh || volts != nominalV || chemistry != self.chemistry
         if changedPack {
-            next.calibratedLowV = nil; next.calibratedHighV = nil; next.calibratedMidV = nil
+            next.learnedVoltagePoints = nil
             next.remainingAh = nil; next.lastAnchor = nil; next.lastSample = nil
             next.recentWh = 0; next.recentKm = 0; next.observedKm = 0
             next.restVoltage = nil; next.restAt = nil; next.possibleCharge = false; next.uncertainCoverage = false
         }
         if next.valid { self = next }
     }
-    mutating func setVoltageReferences(low: Double, high: Double, mid: Double? = nil) {
-        calibratedLowV = nil; calibratedHighV = nil; calibratedMidV = nil
-        guard low.isFinite, high.isFinite, low > 0, high <= 160, high - low >= 2 else { return }
-        calibratedLowV = low; calibratedHighV = high
-        if let mid, mid.isFinite, mid > low, mid < high { calibratedMidV = mid }
+    mutating func learnVoltage(volts: Double) {
+        guard let soc, lastAnchor != nil, !uncertainCoverage, !possibleCharge,
+              volts.isFinite, (1...160).contains(volts) else { return }
+        let percent = soc * 100
+        var points = (learnedVoltagePoints ?? []).filter {
+            $0.percent.isFinite && (0...100).contains($0.percent) &&
+            $0.volts.isFinite && (1...160).contains($0.volts)
+        }
+        // Keep separate reference points, never overwrite a point repeatedly.
+        guard !points.contains(where: { abs($0.percent - percent) < 10 }) else { return }
+        points.append(VoltagePoint(percent: percent, volts: volts))
+        learnedVoltagePoints = Array(points.sorted { $0.percent < $1.percent }.prefix(12))
     }
     func voltageProposal(volts: Double) -> Double? {
-        guard let low = calibratedLowV, let high = calibratedHighV,
-              low.isFinite, high.isFinite, high - low >= 2, volts.isFinite,
-              volts >= low, volts <= high else { return nil }
-        // Approximate interpolation using user-calibrated relaxed pack voltages.
-        // LFP requires a midpoint and refuses locally flat intervals.
-        if let mid = calibratedMidV, mid > low, mid < high {
-            let below = volts <= mid
-            let span = below ? mid - low : high - mid
-            guard span >= (chemistry == "LiFePO4" ? 1.0 : 0.2) else { return nil }
-            return below ? 50 * (volts - low) / span : 50 + 50 * (volts - mid) / span
+        guard volts.isFinite, let stored = learnedVoltagePoints else { return nil }
+        let points = stored.filter {
+            $0.percent.isFinite && (0...100).contains($0.percent) &&
+            $0.volts.isFinite && (1...160).contains($0.volts)
+        }.sorted { $0.percent < $1.percent }
+        guard points.count >= 2 else { return nil }
+        // Reject inconsistent data and extrapolation; LFP flat regions are especially ambiguous.
+        for (low, high) in zip(points, points.dropFirst()) {
+            guard high.volts > low.volts else { return nil }
         }
-        guard chemistry != "LiFePO4", chemistry != "Non definita" else { return nil }
-        return min(100, max(0, (volts - low) / (high - low) * 100))
+        for (low, high) in zip(points, points.dropFirst()) where volts >= low.volts && volts <= high.volts {
+            let span = high.volts - low.volts
+            let percentSpan = high.percent - low.percent
+            guard percentSpan > 0, span >= (chemistry == "LiFePO4" ? 1.0 : 0.6),
+                  span / percentSpan >= (chemistry == "LiFePO4" ? 0.04 : 0.025) else { return nil }
+            return low.percent + (volts - low.volts) / span * percentSpan
+        }
+        return nil
     }
     mutating func synchronize(percent: Double, at: Date) {
         guard percent.isFinite, (0...100).contains(percent) else { return }
@@ -393,10 +408,6 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
         chargeSample = nil; rangeSample = nil; restWindow = nil; previousRest = nil
         persistBattery(force: true)
     }
-    func configureVoltageReferences(low: Double, high: Double, mid: Double?) {
-        batteryEstimate.setVoltageReferences(low: low, high: high, mid: mid)
-        persistBattery(force: true)
-    }
     func automaticSOCProposal() -> (Double?, String) {
         let now = Date()
         guard telemetryActive, let voltage, let amps = current, let rpm,
@@ -407,12 +418,13 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
               abs(amps) <= 1, abs(rpm) <= 1, abs(rest.1 - voltage) <= 0.3 else {
             return (nil, "Quadro acceso, scooter fermo e batteria già a riposo: attendi almeno 60 s di dati stabili.")
         }
-        guard let percent = batteryEstimate.voltageProposal(volts: voltage) else {
-            return (nil, batteryEstimate.chemistry == "LiFePO4"
-                ? "LiFePO4: servono riferimenti 0%, 50%, 100% a riposo. Tratto troppo piatto, riferimenti mancanti o tensione fuori intervallo: usa una percentuale nota."
-                : "Imposta chimica e riferimenti a riposo 0% e 100% del pacco. Tensione fuori intervallo o riferimenti mancanti.")
+        if !batteryEstimate.uncertainCoverage, !batteryEstimate.possibleCharge, let soc = batteryEstimate.soc {
+            return (nil, String(format: "Carica già stimata dal CAN: circa %.0f%%. Non occorre risincronizzare.", soc * 100))
         }
-        return (percent, String(format: "%.1f V a basso carico. Interpolazione approssimativa, non misura BMS. Su LiFePO4 può essere molto incerta.", voltage))
+        guard let percent = batteryEstimate.voltageProposal(volts: voltage) else {
+            return (nil, "Dati appresi ancora insufficienti o tensione poco indicativa. Usa Pieno dopo una ricarica completa oppure una percentuale nota. EMT imparerà durante l'uso.")
+        }
+        return (percent, String(format: "Stima da dati appresi: %.1f V. Valore indicativo, soprattutto per LiFePO4.", voltage))
     }
     func applyAutomaticSOC(percent: Double) {
         batteryEstimate.synchronize(percent: percent, at: Date())
@@ -451,6 +463,7 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
                     if now.timeIntervalSince(rest.0) >= 10 {
                         batteryEstimate.observeRest(volts: voltage, at: now, previous: restChecked ? nil : previousRest)
                         restChecked = true
+                        if now.timeIntervalSince(rest.0) >= 60 { batteryEstimate.learnVoltage(volts: voltage) }
                     }
                 } else { restWindow = (now, voltage) }
             } else { restWindow = nil }
