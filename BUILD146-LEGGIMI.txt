@@ -1,0 +1,2 @@
+EMT 1.0 (146)
+Selettori a rotella; consumo solo appreso e autonomia non disponibile prima di dati sufficienti. PIENO in home CAN con conferma. Stima automatica su richiesta con 60 s stabili a basso carico dopo riposo, riferimenti tensione 0/100% e 50% obbligatorio per LiFePO4, rifiuto intervalli piatti. Approssimazione esplicitamente incerta, conferma manuale, nessuna modifica CAN. Non scaricare il pacco per calibrare. Dati vecchi compatibili. Test su dispositivo richiesto.

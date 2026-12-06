@@ -6,12 +6,12 @@ c=(r/'Ecojumbo/Views/CockpitComponents.swift').read_text()
 u=(r/'Ecojumbo/Views/OtherViews.swift').read_text()
 model=b.split('// BEGIN CAN BATTERY MODEL 144',1)[1].split('// END CAN BATTERY MODEL 144',1)[0]
 assert 'batteryEstimate.soc' in c and 'batteryEstimate.remainingKm' in c
-assert 'Batteria carica · 100%' in u and 'Sincronizza carica parziale' in u
+assert 'CANSetupAction(title: "Pieno"' in u and 'Sincronizza carica parziale' in u
 assert 'updateBattery(amps: amps, now: now)' in b
 assert 'UserDefaults.standard.set(data, forKey: Self.batteryKey)' in b
 assert 'if dt > 0 && dt <= 2.5' in b
 assert 'CBPeripheral' not in model and '0x5000' not in model
-assert 'CURRENT_PROJECT_VERSION = 145;' in (r/'Ecojumbo.xcodeproj/project.pbxproj').read_text()
+assert 'CURRENT_PROJECT_VERSION = 146;' in (r/'Ecojumbo.xcodeproj/project.pbxproj').read_text()
 swift=shutil.which('swift')
 assert swift, 'Swift runtime required'
 with tempfile.TemporaryDirectory() as d:
@@ -22,7 +22,7 @@ let t = Date()
 func near(_ x: Double?, _ y: Double) { precondition(x.map { abs($0-y) < 0.00001 } == true) }
 precondition(b.valid && b.soc == nil && b.remainingKm == nil)
 b.synchronize(percent: 100, at: t)
-near(b.remainingAh, 45); near(b.remainingKm, 45)
+near(b.remainingAh, 45); precondition(b.remainingKm == nil)
 for _ in 0..<1800 { b.integrateCharge(amps: 9, seconds: 2, at: t) }
 near(b.remainingAh, 36)
 for _ in 0..<900 { b.integrateCharge(amps: -4, seconds: 2, at: t) }
@@ -33,7 +33,7 @@ b.observeRest(volts: 69, at: t.addingTimeInterval(600), previous: (65, t))
 precondition(b.possibleCharge && b.uncertainCoverage)
 near(b.remainingAh, 38)
 for _ in 0..<2000 { b.integrateRange(watts: 2160, km: 0.01, seconds: 1) }
-near(b.learnedWhPerKm, 60)
+near(b.learnedWhPerKm, 60); near(b.remainingKm, 33.5)
 let data = try JSONEncoder().encode(b)
 let restored = try JSONDecoder().decode(EMTBatteryEstimate.self, from: data)
 near(restored.remainingAh, 38); near(restored.learnedWhPerKm, 60)

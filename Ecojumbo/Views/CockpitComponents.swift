@@ -2193,6 +2193,21 @@ struct GPSCockpitDashboard: View {
                     .zIndex(38)
                 }
 
+                if isCAN {
+                    Button { confirmFull = true } label: {
+                        Text("PIENO")
+                            .font(.system(size: resetSide * 0.22, weight: .semibold))
+                            .foregroundStyle(Color.white)
+                            .frame(width: resetSide, height: resetSide)
+                            .background(Color.black.opacity(0.78), in: Circle())
+                            .overlay(Circle().stroke(theme.accent.opacity(0.72), lineWidth: 1.2))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Batteria completamente carica")
+                    .position(x: resetX + resetSide * 1.43, y: resetY - resetSide * 0.62)
+                    .zIndex(38)
+                }
+
                 // Reset indipendente dalla Telemetria, visibile con mappa ON/OFF.
                 GPSTripResetControl(theme: theme)
                     .frame(width: resetSide, height: resetSide)
@@ -2213,13 +2228,15 @@ struct GPSCockpitDashboard: View {
         }
         // GPS e itinerario continuano a progredire anche mentre MapKit
         // non è renderizzato sotto la copertina musicale.
-        .confirmationDialog("Hai effettuato un pieno?",
+        .confirmationDialog(isCAN ? "Batteria completamente carica?" : "Hai effettuato un pieno?",
                             isPresented: $confirmFull, titleVisibility: .visible) {
-            Button("Conferma pieno") { gps.recordUniversalFull() }
+            Button("Conferma pieno") {
+                if isCAN { sevcon.synchronizeBattery(percent: 100) }
+                else { gps.recordUniversalFull() }
+            }
             Button("Annulla", role: .cancel) {}
         } message: {
-            Text("L'autonomia stimata tornerà al valore configurato. " +
-                 "L'app non può leggere il livello reale del serbatoio.")
+            Text(isCAN ? "Imposta il SOC stimato al 100%, senza modificare la centralina." : "L’autonomia stimata tornerà al valore configurato. L’app non può leggere il livello reale del serbatoio.")
         }
         .onReceive(gps.$lastGPSCoordinate) { coordinate in
             if musicEnabled, let coordinate {

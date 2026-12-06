@@ -321,13 +321,47 @@ private struct CANConnectionSettings: View {
     }
 }
 
+private struct CANValueWheel: View {
+    let title: String
+    let unit: String
+    @Binding var value: Double
+    let lower: Double
+    let upper: Double
+    let step: Double
+    @State private var expanded = false
+    private var count: Int { max(0, Int(((upper - lower) / step + 0.00000001).rounded(.down))) }
+    private var selection: Binding<Int> {
+        Binding(get: { min(count, max(0, Int(((value - lower) / step).rounded()))) },
+                set: { value = min(upper, lower + Double($0) * step) })
+    }
+    private func formatted(_ n: Double) -> String {
+        String(format: step < 0.1 ? "%.3f %@" : (step < 1 ? "%.1f %@" : "%.0f %@"), n, unit)
+    }
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            Picker(title, selection: selection) {
+                ForEach(0...count, id: \.self) { i in
+                    Text(formatted(lower + Double(i) * step)).tag(i)
+                }
+            }.pickerStyle(.wheel).frame(height: 130).clipped()
+        } label: {
+            HStack { Text(title); Spacer(); Text(formatted(value)).monospacedDigit().foregroundStyle(.secondary) }
+        }
+    }
+}
+
 private struct CANBatteryEstimateSettings: View {
     @EnvironmentObject private var sevcon: EMTSevconReader
     @State private var nominal = 45.0
     @State private var usable = 45.0
     @State private var volts = 60.0
     @State private var chemistry = "Non definita"
-    @State private var consumption = 54.0
+    @State private var lowV = 0.0
+    @State private var highV = 0.0
+    @State private var midV = 0.0
+    @State private var autoMessage = ""
+    @State private var autoPercent: Double?
+    @State private var showAuto = false
     @State private var reserve = 10.0
     @State private var manualPercent = 80.0
     @State private var showPartial = false
@@ -343,8 +377,8 @@ private struct CANBatteryEstimateSettings: View {
                 CANSetupTile(symbol: "road.lanes", title: "Autonomia",
                              value: estimate.remainingKm.map { String(format: "~%.0f km", $0) } ?? "— km")
                 CANSetupTile(symbol: "bolt", title: "Consumo",
-                             value: String(format: "%.0f", estimate.whPerKm),
-                             detail: estimate.learnedWhPerKm == nil ? "Wh/km iniz." : "Wh/km")
+                             value: estimate.learnedWhPerKm.map { String(format: "%.0f", $0) } ?? "—",
+                             detail: "Wh/km")
             }
             .listRowSeparator(.hidden)
             if let soc = estimate.soc {
@@ -364,7 +398,7 @@ private struct CANBatteryEstimateSettings: View {
             }
             HStack(spacing: 8) {
                 Button { targetPercent = 100; confirmSync = true } label: {
-                    CANSetupAction(title: "Batteria carica · 100%", symbol: "battery.100percent", prominent: true)
+                    CANSetupAction(title: "Pieno", symbol: "battery.100percent", prominent: true)
                 }.buttonStyle(.plain)
                 Button {
                     if !showPartial { manualPercent = (estimate.soc ?? 0.8) * 100 }
@@ -373,6 +407,12 @@ private struct CANBatteryEstimateSettings: View {
                     CANSetupAction(title: "Sincronizza %", symbol: "slider.horizontal.3")
                 }.buttonStyle(.plain)
             }
+            Button {
+                let result = sevcon.automaticSOCProposal()
+                autoPercent = result.0; autoMessage = result.1; showAuto = true
+            } label: {
+                CANSetupAction(title: "Stima automatica", symbol: "wand.and.stars")
+            }.buttonStyle(.plain)
             if showPartial {
                 HStack {
                     Slider(value: $manualPercent, in: 0...100, step: 1)
@@ -383,17 +423,21 @@ private struct CANBatteryEstimateSettings: View {
         }
         Section("Avanzate") {
             DisclosureGroup(isExpanded: $showBatteryParameters) {
-                Stepper(String(format: "Capacità nominale %.0f Ah", nominal), value: $nominal, in: 1...500, step: 1)
-                Stepper(String(format: "Capacità utilizzabile %.0f Ah", usable), value: $usable, in: 1...max(1, nominal), step: 1)
-                Stepper(String(format: "Tensione nominale %.1f V", volts), value: $volts, in: 12...120, step: 0.1)
+                CANValueWheel(title: "Capacità nominale", unit: "Ah", value: $nominal, lower: 1, upper: 500, step: 1)
+                CANValueWheel(title: "Capacità utilizzabile", unit: "Ah", value: $usable, lower: 1, upper: max(1, nominal), step: 1)
+                CANValueWheel(title: "Tensione nominale", unit: "V", value: $volts, lower: 12, upper: 120, step: 0.1)
                 Picker("Chimica", selection: $chemistry) {
                     ForEach(["Non definita", "LiFePO4", "Li-ion NMC/NCA", "Piombo", "Altro"], id: \.self) { Text($0) }
                 }
-                Stepper(String(format: "Consumo iniziale %.0f Wh/km", consumption), value: $consumption, in: 10...300, step: 1)
-                Stepper(String(format: "Riserva autonomia %.0f%%", reserve), value: $reserve, in: 0...30, step: 1)
+                CANValueWheel(title: "Riserva autonomia", unit: "%", value: $reserve, lower: 0, upper: 30, step: 1)
+                CANValueWheel(title: "Riferimento 0% a riposo", unit: "V", value: $lowV, lower: 0, upper: 150, step: 0.1)
+                CANValueWheel(title: "Riferimento 50% a riposo", unit: "V", value: $midV, lower: 0, upper: 160, step: 0.1)
+                CANValueWheel(title: "Riferimento 100% a riposo", unit: "V", value: $highV, lower: 0, upper: 160, step: 0.1)
+                Text("Riferimenti facoltativi da dati del produttore o misure note: non scaricare la batteria per ottenerli. Per LiFePO4 servono tre riferimenti e la stima resta molto incerta.").font(.caption).foregroundStyle(.secondary)
                 Button("Salva configurazione batteria") {
                     sevcon.configureBattery(nominal: nominal, usable: min(usable, nominal), volts: volts,
-                        chemistry: chemistry, consumption: consumption, reserve: reserve)
+                        chemistry: chemistry, consumption: estimate.initialWhPerKm, reserve: reserve)
+                    sevcon.configureVoltageReferences(low: lowV, high: highV, mid: midV > 0 ? midV : nil)
                 }
                 Text("Salva prima di sincronizzare. Cambiare capacità, tensione o chimica annulla il riferimento SOC. A quadro spento la ricarica non è misurabile; la tensione non determina automaticamente il SOC.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -410,9 +454,16 @@ private struct CANBatteryEstimateSettings: View {
         }
         .onAppear {
             nominal = estimate.nominalAh; usable = estimate.usableAh; volts = estimate.nominalV
-            chemistry = estimate.chemistry; consumption = estimate.initialWhPerKm; reserve = estimate.reservePercent
+            chemistry = estimate.chemistry; reserve = estimate.reservePercent
+            lowV = estimate.calibratedLowV ?? 0; highV = estimate.calibratedHighV ?? 0; midV = estimate.calibratedMidV ?? 0
         }
         .onChange(of: nominal) { _, value in usable = min(usable, value) }
+        .alert("Stima automatica", isPresented: $showAuto) {
+            if let percent = autoPercent {
+                Button(String(format: "Usa circa %.0f%%", percent)) { sevcon.applyAutomaticSOC(percent: percent) }
+            }
+            Button("Chiudi", role: .cancel) {}
+        } message: { Text(autoMessage) }
         .confirmationDialog("Confermi la carica effettiva?", isPresented: $confirmSync, titleVisibility: .visible) {
             Button(String(format: "Imposta %.0f%%", targetPercent)) {
                 sevcon.synchronizeBattery(percent: targetPercent)
@@ -435,9 +486,7 @@ private struct CANDiagnosticSettings: View {
         DisclosureGroup(isExpanded: $showDiagnostics) {
             Text(sevcon.status).font(.footnote)
             Text(sevcon.authenticationStatus).font(.caption).foregroundStyle(.secondary)
-            Stepper(value: $canCircumference, in: 0.5...3.5, step: 0.005) {
-                Text(String(format: "Circonferenza %.3f m", canCircumference))
-            }
+            CANValueWheel(title: "Circonferenza ruota", unit: "m", value: $canCircumference, lower: 0.5, upper: 3.5, step: 0.005)
             LazyVGrid(columns: columns, spacing: 10) {
                 CANSetupTile(symbol: "location", title: "GPS",
                              value: gps.currentSpeed(at: Date()).map { String(format: "%.1f km/h", $0) } ?? "—")
