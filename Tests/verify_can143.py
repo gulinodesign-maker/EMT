@@ -12,5 +12,5 @@ assert '0x06, 0x01, 0] + payload' in b
 assert 'private func request(' in b and 'uncertainLogin' in b
 assert 'Connetti alla centralina' in u and 'Scollega Bluetooth' in u
 assert 'sevcon.start()' in a and 'else { sevcon.stop() }' in a
-assert 'CURRENT_PROJECT_VERSION = 144;' in (r/'Ecojumbo.xcodeproj/project.pbxproj').read_text()
+assert 'CURRENT_PROJECT_VERSION = 145;' in (r/'Ecojumbo.xcodeproj/project.pbxproj').read_text()
 print('OK 143: source structure, fixed session authentication only, automatic CAN mode')

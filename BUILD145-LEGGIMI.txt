@@ -1,0 +1,2 @@
+EMT 1.0 (145)
+Veicolo CAN: connessione e batteria con tessere iconografiche, icone bianche monocromatiche, due azioni di connessione mantenute, sincronizzazione parziale a richiesta. Diagnostica e parametri batteria chiusi inizialmente; misure e circonferenza ruota ancora disponibili. Nessuna modifica al protocollo, stima batteria, cockpit o dati salvati.

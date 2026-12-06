@@ -213,6 +213,114 @@ private enum EcoSetupSection: String, CaseIterable, Identifiable {
 }
 
 
+// MARK: - CAN 145: compact, white-icon settings
+private struct CANSetupTile: View {
+    let symbol: String
+    let title: String
+    let value: String
+    var detail: String? = nil
+    var connected: Bool? = nil
+    var body: some View {
+        VStack(spacing: 5) {
+            ZStack(alignment: .bottomTrailing) {
+                Image(systemName: symbol)
+                    .font(.system(size: 20, weight: .semibold))
+                    .symbolRenderingMode(.monochrome)
+                    .foregroundStyle(Color.white)
+                    .frame(width: 42, height: 42)
+                    .background(Color(white: 0.19), in: RoundedRectangle(cornerRadius: 12))
+                if let connected {
+                    Circle().fill(connected ? Color.green : Color(white: 0.48))
+                        .frame(width: 9, height: 9)
+                        .overlay { Circle().strokeBorder(Color(white: 0.19), lineWidth: 1) }
+                        .offset(x: 2, y: 2)
+                }
+            }
+            Text(title).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                .lineLimit(1).minimumScaleFactor(0.7)
+            Text(value).font(.system(size: 19, weight: .semibold, design: .rounded))
+                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
+            if let detail {
+                Text(detail).font(.caption2).foregroundStyle(.secondary)
+                    .lineLimit(2).minimumScaleFactor(0.8)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 7)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct CANSetupAction: View {
+    let title: String
+    let symbol: String
+    var prominent = false
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol)
+                .symbolRenderingMode(.monochrome)
+                .foregroundStyle(Color.white)
+            Text(title).font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color.white)
+                .lineLimit(2).minimumScaleFactor(0.8)
+        }
+        .frame(maxWidth: .infinity, minHeight: 44)
+        .padding(.horizontal, 8)
+        .background(Color(white: prominent ? 0.24 : 0.16),
+                    in: RoundedRectangle(cornerRadius: 12))
+        .overlay {
+            RoundedRectangle(cornerRadius: 12)
+                .strokeBorder(Color.white.opacity(prominent ? 0.22 : 0.10), lineWidth: 1)
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+private struct CANConnectionSettings: View {
+    @EnvironmentObject private var sevcon: EMTSevconReader
+    var body: some View {
+        Section("Connessione") {
+            HStack(spacing: 4) {
+                CANSetupTile(symbol: "antenna.radiowaves.left.and.right", title: "Bluetooth",
+                             value: sevcon.bluetoothConnected ? "OK" : "Off",
+                             connected: sevcon.bluetoothConnected)
+                CANSetupTile(symbol: "cpu", title: "Centralina",
+                             value: sevcon.canIdentified ? "OK" : "—",
+                             connected: sevcon.canIdentified)
+                CANSetupTile(symbol: "lock.shield", title: "Accesso",
+                             value: sevcon.accessLevel.map { "Liv. \($0)" } ?? "—",
+                             connected: sevcon.accessLevel == 4 && sevcon.canIdentified)
+            }
+            .listRowSeparator(.hidden)
+            HStack(spacing: 7) {
+                Circle().fill(sevcon.telemetryActive ? Color.green : Color.secondary)
+                    .frame(width: 7, height: 7)
+                Text(sevcon.telemetryActive ? "Telemetria attiva" : "In attesa dei dati")
+                    .font(.footnote.weight(.medium))
+                Spacer(minLength: 0)
+            }
+            .listRowSeparator(.hidden)
+            VStack(spacing: 8) {
+                Button {
+                    if sevcon.telemetryActive { sevcon.stop() }
+                    else { sevcon.connectController() }
+                } label: {
+                    CANSetupAction(title: sevcon.telemetryActive ? "Disconnetti" : "Connetti alla centralina",
+                                   symbol: sevcon.telemetryActive ? "power" : "link", prominent: true)
+                }
+                .buttonStyle(.plain)
+                Button {
+                    if sevcon.active { sevcon.stop() } else { sevcon.start(autoConnect: false) }
+                } label: {
+                    CANSetupAction(title: sevcon.active ? "Scollega Bluetooth" : "Collega Bluetooth",
+                                   symbol: "antenna.radiowaves.left.and.right")
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
 private struct CANBatteryEstimateSettings: View {
     @EnvironmentObject private var sevcon: EMTSevconReader
     @State private var nominal = 45.0
@@ -222,47 +330,83 @@ private struct CANBatteryEstimateSettings: View {
     @State private var consumption = 54.0
     @State private var reserve = 10.0
     @State private var manualPercent = 80.0
+    @State private var showPartial = false
+    @State private var showBatteryParameters = false
     @State private var confirmSync = false
     @State private var targetPercent = 100.0
     private var estimate: EMTBatteryEstimate { sevcon.batteryEstimate }
     var body: some View {
-        Section("Batteria CAN · stima SOC e autonomia") {
-            LabeledContent("Carica residua", value: estimate.soc.map { String(format: "~%.0f%%", $0 * 100) } ?? "Da sincronizzare")
-            LabeledContent("Autonomia stimata", value: estimate.remainingKm.map { String(format: "~%.0f km", $0) } ?? "—")
-            LabeledContent("Consumo di riferimento", value: String(format: "%.0f Wh/km", estimate.whPerKm))
-            Text(estimate.learnedWhPerKm == nil ? "Consumo iniziale impostato; apprendimento dopo almeno 1 km di ruota rilevato." : "Consumo netto stimato da corrente, tensione e distanza ruota CAN; comprende la rigenerazione.")
-                .font(.caption).foregroundStyle(.secondary)
-            if estimate.possibleCharge {
-                Label("Possibile ricarica durante la disconnessione. Conferma la carica reale.", systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.orange).font(.footnote)
-            } else if estimate.uncertainCoverage {
-                Text("Intervallo senza telemetria: la stima potrebbe non comprendere ricariche o consumi non osservati.")
-                    .font(.footnote).foregroundStyle(.orange)
+        Section("Batteria · stima") {
+            HStack(spacing: 4) {
+                CANSetupTile(symbol: "battery.100percent", title: "Carica",
+                             value: estimate.soc.map { String(format: "~%.0f%%", $0 * 100) } ?? "—%")
+                CANSetupTile(symbol: "road.lanes", title: "Autonomia",
+                             value: estimate.remainingKm.map { String(format: "~%.0f km", $0) } ?? "— km")
+                CANSetupTile(symbol: "bolt", title: "Consumo",
+                             value: String(format: "%.0f", estimate.whPerKm),
+                             detail: estimate.learnedWhPerKm == nil ? "Wh/km iniz." : "Wh/km")
             }
-            Stepper(String(format: "Capacità nominale %.0f Ah", nominal), value: $nominal, in: 1...500, step: 1)
-            Stepper(String(format: "Capacità utilizzabile %.0f Ah", usable), value: $usable, in: 1...max(1, nominal), step: 1)
-            Stepper(String(format: "Tensione nominale %.1f V", volts), value: $volts, in: 12...120, step: 0.1)
-            Picker("Chimica", selection: $chemistry) {
-                ForEach(["Non definita", "LiFePO4", "Li-ion NMC/NCA", "Piombo", "Altro"], id: \.self) { Text($0) }
+            .listRowSeparator(.hidden)
+            if let soc = estimate.soc {
+                ProgressView(value: soc).tint(.primary)
+            } else {
+                Text("Sincronizza la carica per iniziare.")
+                    .font(.footnote).foregroundStyle(.secondary)
             }
-            Stepper(String(format: "Consumo iniziale %.0f Wh/km", consumption), value: $consumption, in: 10...300, step: 1)
-            Stepper(String(format: "Riserva autonomia %.0f%%", reserve), value: $reserve, in: 0...30, step: 1)
-            Button("Salva configurazione batteria") {
-                sevcon.configureBattery(nominal: nominal, usable: min(usable, nominal), volts: volts,
-                    chemistry: chemistry, consumption: consumption, reserve: reserve)
-            }.buttonStyle(.bordered)
-            Text("Modificare capacità, tensione o chimica annulla il riferimento SOC precedente. Salva prima di sincronizzare.")
-                .font(.caption).foregroundStyle(.secondary)
-            Button("Batteria carica · 100%") { targetPercent = 100; confirmSync = true }
-                .buttonStyle(.borderedProminent)
-            HStack {
-                Slider(value: $manualPercent, in: 0...100, step: 1)
-                Text(String(format: "%.0f%%", manualPercent)).monospacedDigit()
+            if estimate.possibleCharge || estimate.uncertainCoverage {
+                HStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .symbolRenderingMode(.monochrome).foregroundStyle(Color.white)
+                        .padding(6).background(Color(white: 0.19), in: RoundedRectangle(cornerRadius: 7))
+                    Text(estimate.possibleCharge ? "Possibile ricarica. Verifica la carica." : "Stima da verificare: dati mancanti.")
+                        .font(.footnote).foregroundStyle(.orange)
+                }
             }
-            Button("Sincronizza carica parziale") { targetPercent = manualPercent; confirmSync = true }
-                .buttonStyle(.bordered)
-            Text("A quadro spento la ricarica non è misurabile. Il confronto a riposo segnala soltanto un possibile aumento di tensione. Non aggiorna il SOC da solo. SOC riferito alla capacità utilizzabile, non a una misura BMS.")
-                .font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                Button { targetPercent = 100; confirmSync = true } label: {
+                    CANSetupAction(title: "Batteria carica · 100%", symbol: "battery.100percent", prominent: true)
+                }.buttonStyle(.plain)
+                Button {
+                    if !showPartial { manualPercent = (estimate.soc ?? 0.8) * 100 }
+                    showPartial.toggle()
+                } label: {
+                    CANSetupAction(title: "Sincronizza %", symbol: "slider.horizontal.3")
+                }.buttonStyle(.plain)
+            }
+            if showPartial {
+                HStack {
+                    Slider(value: $manualPercent, in: 0...100, step: 1)
+                    Text(String(format: "%.0f%%", manualPercent)).monospacedDigit()
+                }
+                Button("Sincronizza carica parziale") { targetPercent = manualPercent; confirmSync = true }
+            }
+        }
+        Section("Avanzate") {
+            DisclosureGroup(isExpanded: $showBatteryParameters) {
+                Stepper(String(format: "Capacità nominale %.0f Ah", nominal), value: $nominal, in: 1...500, step: 1)
+                Stepper(String(format: "Capacità utilizzabile %.0f Ah", usable), value: $usable, in: 1...max(1, nominal), step: 1)
+                Stepper(String(format: "Tensione nominale %.1f V", volts), value: $volts, in: 12...120, step: 0.1)
+                Picker("Chimica", selection: $chemistry) {
+                    ForEach(["Non definita", "LiFePO4", "Li-ion NMC/NCA", "Piombo", "Altro"], id: \.self) { Text($0) }
+                }
+                Stepper(String(format: "Consumo iniziale %.0f Wh/km", consumption), value: $consumption, in: 10...300, step: 1)
+                Stepper(String(format: "Riserva autonomia %.0f%%", reserve), value: $reserve, in: 0...30, step: 1)
+                Button("Salva configurazione batteria") {
+                    sevcon.configureBattery(nominal: nominal, usable: min(usable, nominal), volts: volts,
+                        chemistry: chemistry, consumption: consumption, reserve: reserve)
+                }
+                Text("Salva prima di sincronizzare. Cambiare capacità, tensione o chimica annulla il riferimento SOC. A quadro spento la ricarica non è misurabile; la tensione non determina automaticamente il SOC.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } label: {
+                Label {
+                    Text("Parametri batteria")
+                } icon: {
+                    Image(systemName: "battery.100percent").symbolRenderingMode(.monochrome)
+                        .foregroundStyle(Color.white).padding(7)
+                        .background(Color(white: 0.19), in: RoundedRectangle(cornerRadius: 8))
+                }
+            }
+            CANDiagnosticSettings()
         }
         .onAppear {
             nominal = estimate.nominalAh; usable = estimate.usableAh; volts = estimate.nominalV
@@ -270,10 +414,58 @@ private struct CANBatteryEstimateSettings: View {
         }
         .onChange(of: nominal) { _, value in usable = min(usable, value) }
         .confirmationDialog("Confermi la carica effettiva?", isPresented: $confirmSync, titleVisibility: .visible) {
-            Button(String(format: "Imposta %.0f%%", targetPercent)) { sevcon.synchronizeBattery(percent: targetPercent) }
+            Button(String(format: "Imposta %.0f%%", targetPercent)) {
+                sevcon.synchronizeBattery(percent: targetPercent)
+                showPartial = false
+            }
             Button("Annulla", role: .cancel) {}
         } message: {
-            Text("Operazione locale in EMT. Non ricarica la batteria e non modifica la centralina.")
+            Text("Imposta soltanto la stima locale; non modifica la centralina.")
+        }
+    }
+}
+
+private struct CANDiagnosticSettings: View {
+    @EnvironmentObject private var sevcon: EMTSevconReader
+    @EnvironmentObject private var gps: GPSRideManager
+    @AppStorage("ecojumbo.can.circumference") private var canCircumference = Double.pi * ((13 * 25.4 + 2 * 130 * 0.60) / 1000)
+    @State private var showDiagnostics = false
+    private let columns = [GridItem(.flexible()), GridItem(.flexible())]
+    var body: some View {
+        DisclosureGroup(isExpanded: $showDiagnostics) {
+            Text(sevcon.status).font(.footnote)
+            Text(sevcon.authenticationStatus).font(.caption).foregroundStyle(.secondary)
+            Stepper(value: $canCircumference, in: 0.5...3.5, step: 0.005) {
+                Text(String(format: "Circonferenza %.3f m", canCircumference))
+            }
+            LazyVGrid(columns: columns, spacing: 10) {
+                CANSetupTile(symbol: "location", title: "GPS",
+                             value: gps.currentSpeed(at: Date()).map { String(format: "%.1f km/h", $0) } ?? "—")
+                CANSetupTile(symbol: "speedometer", title: "Velocità CAN",
+                             value: sevcon.speed(circumference: canCircumference).map { String(format: "~%.1f km/h", $0) } ?? "—")
+                CANSetupTile(symbol: "bolt", title: "Corrente",
+                             value: sevcon.current.map { String(format: "~%+.1f A", $0) } ?? "—")
+                CANSetupTile(symbol: "gauge.with.dots.needle.67percent", title: "Potenza",
+                             value: sevcon.watts.map { String(format: "~%+.2f kW", $0 / 1000) } ?? "—")
+                CANSetupTile(symbol: "arrow.up.right", title: "Erogata",
+                             value: String(format: "%.3f kWh", sevcon.consumedKWh))
+                CANSetupTile(symbol: "arrow.down.left", title: "Recuperata",
+                             value: String(format: "%.3f kWh", sevcon.recoveredKWh))
+                CANSetupTile(symbol: "arrow.up", title: "Picco ass.",
+                             value: String(format: "%.1f A", sevcon.peakDraw))
+                CANSetupTile(symbol: "arrow.down", title: "Picco rec.",
+                             value: String(format: "%.1f A", sevcon.peakRegen))
+            }
+            Text("Valori CAN stimati e da calibrare; non usare come strumento di sicurezza. L'autenticazione è automatica, senza scritture di configurazione.")
+                .font(.caption).foregroundStyle(.secondary)
+        } label: {
+            Label {
+                Text("Diagnostica CAN")
+            } icon: {
+                Image(systemName: "waveform.path.ecg").symbolRenderingMode(.monochrome)
+                    .foregroundStyle(Color.white).padding(7)
+                    .background(Color(white: 0.19), in: RoundedRectangle(cornerRadius: 8))
+            }
         }
     }
 }
@@ -455,9 +647,9 @@ struct EcoSettingsView: View {
         case .vehicle:
             Section("Tipo di cockpit") {
                 Picker("Modalità veicolo", selection: $vehicleMode) {
-                    Label("BMS", systemImage: "battery.100percent")
+                    Text("BMS")
                         .tag(EcoVehicleMode.bms.rawValue)
-                    Label("Universale", systemImage: "car.side.fill")
+                    Text("Universale")
                         .tag(EcoVehicleMode.universal.rawValue)
                     Text("CAN").tag(EcoVehicleMode.sevcon.rawValue)
                 }
@@ -468,32 +660,7 @@ struct EcoSettingsView: View {
                     "Le impostazioni restano salvate quando cambi modalità.")
             }
             if vehicleMode == EcoVehicleMode.sevcon.rawValue {
-                Section("SEVCON CAN · Waveshare") {
-                    Text(sevcon.status)
-                    LabeledContent("Bluetooth Waveshare", value: sevcon.bluetoothConnected ? "Connesso" : "Non connesso")
-                    LabeledContent("Centralina CAN", value: sevcon.canIdentified ? "Identificata" : "Non identificata")
-                    LabeledContent("Autenticazione", value: sevcon.authenticationStatus)
-                    LabeledContent("Telemetria", value: sevcon.telemetryActive ? "Dati aggiornati" : "In attesa")
-                    Button(sevcon.active ? "Scollega Bluetooth" : "Collega Bluetooth") {
-                        if sevcon.active { sevcon.stop() } else { sevcon.start(autoConnect: false) }
-                    }
-                    Button("Connetti alla centralina") { sevcon.connectController() }
-                        .disabled(sevcon.telemetryActive)
-                    Text("Entrando in CAN, identificazione e autenticazione di sessione avvengono automaticamente. Il pulsante consente anche il tentativo manuale. Nessuna modifica di configurazione.")
-                        .font(.caption).foregroundStyle(.secondary)
-                    Stepper(value: $canCircumference, in: 0.5...3.5, step: 0.005) {
-                        Text(String(format: "Circonferenza ruota %.3f m", canCircumference))
-                    }
-                    Text("GPS e CAN vengono acquisiti insieme. RPM, tensione e corrente sono stime da calibrare. Nessuna scrittura di parametri; non usare come strumento di sicurezza.")
-                        .font(.caption)
-                    LabeledContent("GPS", value: gps.currentSpeed(at: Date()).map { String(format: "%.1f km/h", $0) } ?? "—")
-                    LabeledContent("CAN stimato", value: sevcon.speed(circumference: canCircumference).map { String(format: "%.1f km/h", $0) } ?? "—")
-                    LabeledContent("Corrente stimata", value: sevcon.current.map { String(format: "%+.1f A", $0) } ?? "—")
-                    LabeledContent("Energia erogata stimata", value: String(format: "%.3f kWh", sevcon.consumedKWh))
-                    LabeledContent("Energia recuperata stimata", value: String(format: "%.3f kWh", sevcon.recoveredKWh))
-                    LabeledContent("Picco assorbimento", value: String(format: "%.1f A", sevcon.peakDraw))
-                    LabeledContent("Picco recupero", value: String(format: "%.1f A", sevcon.peakRegen))
-                }
+                CANConnectionSettings()
                 CANBatteryEstimateSettings()
             }
             if vehicleMode == EcoVehicleMode.universal.rawValue {
