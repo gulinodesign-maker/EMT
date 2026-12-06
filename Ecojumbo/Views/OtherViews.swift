@@ -295,29 +295,20 @@ private struct CANConnectionSettings: View {
             HStack(spacing: 7) {
                 Circle().fill(sevcon.telemetryActive ? Color.green : Color.secondary)
                     .frame(width: 7, height: 7)
-                Text(sevcon.telemetryActive ? "Telemetria attiva" : "In attesa dei dati")
+                Text(sevcon.telemetryActive ? "Telemetria attiva" : sevcon.status)
                     .font(.footnote.weight(.medium))
                 Spacer(minLength: 0)
             }
             .listRowSeparator(.hidden)
-            HStack(spacing: 8) {
-                Button {
-                    if sevcon.telemetryActive { sevcon.stop() }
-                    else { sevcon.connectController() }
-                } label: {
-                    CANSetupAction(title: sevcon.telemetryActive ? "Scollega CAN" : "Connetti CAN",
-                                   symbol: sevcon.telemetryActive ? "power" : "link", prominent: true)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(sevcon.telemetryActive ? "Disconnetti centralina" : "Connetti alla centralina")
-                Button {
-                    if sevcon.active { sevcon.stop() } else { sevcon.start(autoConnect: false) }
-                } label: {
-                    CANSetupAction(title: sevcon.active ? "Scollega Bluetooth" : "Collega Bluetooth",
-                                   symbol: "antenna.radiowaves.left.and.right")
-                }
-                .buttonStyle(.plain)
+            Button {
+                sevcon.toggleSession()
+            } label: {
+                CANSetupAction(title: sevcon.sessionButtonTitle,
+                               symbol: sevcon.sessionButtonSymbol, prominent: true)
             }
+            .buttonStyle(.plain)
+            .accessibilityLabel(sevcon.sessionButtonTitle)
+
         }
     }
 }

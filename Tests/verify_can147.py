@@ -9,5 +9,5 @@ assert 'Riferimento 0%' not in s and 'Riferimento 50%' not in s and 'Riferimento
 assert 'Capacità batteria' in s and 'Capacità nominale' not in s
 assert 'batteryEstimate.learnVoltage(volts: voltage)' in b
 assert '.frame(height: 58)' in u and '.foregroundStyle(Color.white)' in u
-assert 'CURRENT_PROJECT_VERSION = 147;' in (r/'Ecojumbo.xcodeproj/project.pbxproj').read_text()
+assert 'CURRENT_PROJECT_VERSION = 148;' in (r/'Ecojumbo.xcodeproj/project.pbxproj').read_text()
 print('OK 147: one-line controls and simplified self-learning SOC')

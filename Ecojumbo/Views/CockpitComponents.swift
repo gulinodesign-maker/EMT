@@ -2218,7 +2218,8 @@ struct GPSCockpitDashboard: View {
                           positionAvailable: gps.currentCoordinate(at: now) != nil,
                           speedAvailable: gps.currentSpeed(at: now) != nil,
                           bmsAvailable: live != nil,
-                          showsBMS: vehicleMode == EcoVehicleMode.bms.rawValue)
+                          showsBMS: vehicleMode == EcoVehicleMode.bms.rawValue,
+                          showsCAN: isCAN)
                     .frame(width: w, height: h * 0.125)
                     .position(x: w * 0.5, y: h * 0.0625)
                     .zIndex(40)
@@ -2857,6 +2858,7 @@ private struct GPSHorizonLine: View {
 @MainActor
 private struct GPSHeader: View {
     @Environment(\.colorScheme) private var colorScheme
+    @EnvironmentObject private var sevcon: EMTSevconReader
     @State private var showGPSDiagnostics = false
     let theme: CockpitTheme
     let now: Date
@@ -2864,6 +2866,7 @@ private struct GPSHeader: View {
     let speedAvailable: Bool
     let bmsAvailable: Bool
     var showsBMS: Bool = true
+    var showsCAN: Bool = false
 
     var body: some View {
         GeometryReader { geo in
@@ -2908,6 +2911,21 @@ private struct GPSHeader: View {
                                      ? Color.black.opacity(0.33) : .white.opacity(0.55))
                         .frame(width: 1, height: h * 0.43)
 
+                }
+                if showsCAN {
+                    Button { sevcon.toggleSession() } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: sevcon.sessionButtonSymbol)
+                                .symbolRenderingMode(.monochrome).foregroundStyle(Color.white)
+                            Circle().fill(sevcon.telemetryActive ? Color.green : (sevcon.active && !sevcon.terminal ? Color.orange : Color.gray))
+                                .frame(width: max(5, h * 0.14), height: max(5, h * 0.14))
+                        }
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(sevcon.sessionButtonTitle)
+                    Rectangle().fill(Color.white.opacity(0.55)).frame(width: 1, height: h * 0.43)
                 }
                 PhoneChargeMeter()
             }

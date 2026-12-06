@@ -481,12 +481,26 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
     private var ready = false
     private var statusAck = false
     private var controllerWanted = false
-    private var terminal = false
+    @Published private(set) var terminal = false
+    var sessionButtonTitle: String {
+        if telemetryActive { return "Disconnetti" }
+        if active && !terminal { return "Interrompi" }
+        return "Avvia sessione"
+    }
+    var sessionButtonSymbol: String {
+        if telemetryActive { return "power" }
+        if active && !terminal { return "stop.circle" }
+        return "link"
+    }
+    func toggleSession() {
+        if active && !terminal { stop() } else { start() }
+    }
     private var attemptAt = Date()
     private var identity = 0
     private let expected: [UInt32] = [0x1E, 0x07055012, 0x00010012, 1106200293]
     private var firmware = [UInt8]()
     private var firmwarePhase = 0
+    private var firmwareLength: Int?
     private var loginPhase = 0
     private var loginAttempted = false
     private var stage = 0
@@ -512,19 +526,12 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
     func resetTrip() {
         consumedKWh = 0; recoveredKWh = 0; peakDraw = 0; peakRegen = 0; lastPower = nil
     }
-    func start(autoConnect: Bool = true) {
+    func start() {
+        guard !active || terminal else { return }
         stop()
         active = true
-        controllerWanted = autoConnect
-        beginConnection()
-    }
-    func connectController() {
-        if !active { start(); return }
-        if terminal || !bluetoothConnected {
-            start(); return
-        }
         controllerWanted = true
-        if !ready { status = "Attendo firmware Waveshare" }
+        beginConnection()
     }
     private func clearLive() {
         if chargeSample != nil { batteryEstimate.noteGap(); persistBattery(force: true) }
@@ -545,7 +552,7 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
         central = nil; peer = nil; writer = nil
         ready = false; statusAck = false; bluetoothConnected = false
         identity = 0; canIdentified = false; accessLevel = nil
-        firmware = []; firmwarePhase = 0; loginPhase = 0; loginAttempted = false
+        firmware = []; firmwarePhase = 0; firmwareLength = nil; loginPhase = 0; loginAttempted = false
         pending = nil; stage = 0; answered = false; pollIndex = 0
         authenticationStatus = "Non verificata"
         clearLive()
@@ -737,7 +744,7 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
             if info.contains("SEVCON BLE CAN 1M RX TX READY") || info.contains("SEVCON 1M RX TX READY") {
                 if !ready {
                     ready = true
-                    status = controllerWanted ? "Bridge 1 Mbps · identificazione CAN" : "Bluetooth pronto · connetti centralina"
+                    status = "Bridge 1 Mbps · identificazione CAN"
                 }
                 return
             }
@@ -752,13 +759,30 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
             fail(String(format: "SDO %04X:%02X rifiutato (%08X)", Int(p.index), Int(p.sub), raw)); return
         }
         if p.kind == .firmwareSegment {
-            if firmwarePhase == 1 && b[8] == 0 {
-                firmware += Array(b[9...15]); firmwarePhase = 2
-            } else if firmwarePhase == 2 && b[8] == 0x19 {
-                firmware += Array(b[9...11])
-                guard firmware == Array("UK0319A44".utf8) + [0] else { fail("Firmware Sevcon non corrispondente"); return }
+            // CANopen segmented upload: validate toggle, final segment and
+            // unused bytes instead of assuming exactly one server opcode.
+            let cmd = b[8]
+            let expectedToggle: UInt8 = firmwarePhase == 1 ? 0 : 1
+            guard (cmd & 0xE0) == 0, (cmd >> 4) & 1 == expectedToggle else {
+                fail("Segmento firmware inatteso"); return
+            }
+            let last = (cmd & 1) != 0
+            let unused = Int((cmd >> 1) & 7)
+            guard unused <= 6, last || unused == 0 else { fail("Segmento firmware non valido"); return }
+            firmware += Array(b[9..<(16 - unused)])
+            guard firmware.count <= 10, firmwareLength.map({ firmware.count <= $0 }) ?? true else {
+                fail("Lunghezza firmware non valida"); return
+            }
+            if last {
+                guard firmwareLength.map({ firmware.count == $0 }) ?? true,
+                      firmware == Array("UK0319A44".utf8) + [0] else {
+                    fail("Firmware Sevcon non corrispondente"); return
+                }
                 firmwarePhase = 3
-            } else { return }
+            } else {
+                guard firmwarePhase == 1, firmware.count == 7 else { fail("Troppi segmenti firmware"); return }
+                firmwarePhase = 2
+            }
             complete(); return
         }
         guard matching else { return }
@@ -773,7 +797,10 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
             identity += 1
             if identity == expected.count { canIdentified = true }
         } else if p.index == 0x100A {
-            guard b[8] == 0x41, raw == 10 else { fail("Formato firmware Sevcon inatteso"); return }
+            guard (b[8] == 0x41 && raw == 10) || b[8] == 0x40 else {
+                fail("Formato firmware Sevcon inatteso"); return
+            }
+            firmwareLength = b[8] == 0x41 ? Int(raw) : nil
             firmwarePhase = 1
         } else if p.index == 0x5000 {
             guard b[8] == 0x4F else { fail("Formato livello di accesso inatteso"); return }

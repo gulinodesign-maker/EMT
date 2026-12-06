@@ -48,6 +48,7 @@ struct EcojumboApp: App {
     @StateObject private var sevcon = EMTSevconReader()
     @AppStorage("ecojumbo.vehicle.mode") private var vehicleMode = EcoVehicleMode.bms.rawValue
     @StateObject private var powerMotion = EcoPowerMotionManager()
+    @State private var resumeCANAfterBackground = false
 
     var body: some Scene {
         WindowGroup {
@@ -64,17 +65,23 @@ struct EcojumboApp: App {
                 .onChange(of: vehicleMode) { _, mode in
                     if mode == EcoVehicleMode.sevcon.rawValue {
                         if scenePhase == .active { sevcon.start() }
-                    } else { sevcon.stop() }
+                    } else { resumeCANAfterBackground = false; sevcon.stop() }
                 }
                 .onChange(of: scenePhase) { _, phase in
                     UIApplication.shared.isIdleTimerDisabled = (phase == .active)
                     if phase == .active {
                         gps.retryLocation()
                         powerMotion.start()
-                        if vehicleMode == EcoVehicleMode.sevcon.rawValue && !sevcon.active { sevcon.start() }
+                        if vehicleMode == EcoVehicleMode.sevcon.rawValue && resumeCANAfterBackground {
+                            resumeCANAfterBackground = false
+                            sevcon.start()
+                        }
+                    } else if phase == .background {
+                        powerMotion.stop()
+                        resumeCANAfterBackground = sevcon.active && !sevcon.terminal && sevcon.accessLevel == 4
+                        sevcon.stop()
                     } else {
                         powerMotion.stop()
-                        sevcon.stop()
                     }
                 }
                 .onDisappear {

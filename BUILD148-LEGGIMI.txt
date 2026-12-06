@@ -1,0 +1,2 @@
+EMT 1.0 (148)
+Unico avvio sessione da Veicolo e scorciatoia iconografica in alto nel cockpit CAN. Collegamento BLE, firmware bridge, identità esatta, firmware Sevcon, livello attuale, autenticazione 4 se livello 0, rilettura livello, telemetria solo a livello 4. Parser firmware segmentato accetta lunghezza non dichiarata ma mantiene confronto esatto. Interruzione esplicita, nessun reinvio automatico dopo login incerto. Nessuna scrittura di configurazione. Stima batteria invariata. Test hardware richiesto.

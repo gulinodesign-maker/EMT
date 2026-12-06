@@ -8,8 +8,8 @@ assert '@State private var showBatteryParameters = false' in s
 assert 'DisclosureGroup(isExpanded: $showDiagnostics)' in s
 assert 'DisclosureGroup(isExpanded: $showBatteryParameters)' in s
 assert 'sevcon.synchronizeBattery(percent: targetPercent)' in s
-assert 'sevcon.connectController()' in s and 'sevcon.start(autoConnect: false)' in s
+assert 'sevcon.toggleSession()' in s and 'sevcon.sessionButtonTitle' in s
 assert 'CANConnectionSettings()\n                CANBatteryEstimateSettings()' in u
 assert 'Section("SEVCON CAN · Waveshare")' not in u
-assert 'CURRENT_PROJECT_VERSION = 147;' in (r/'Ecojumbo.xcodeproj/project.pbxproj').read_text()
+assert 'CURRENT_PROJECT_VERSION = 148;' in (r/'Ecojumbo.xcodeproj/project.pbxproj').read_text()
 print('OK 145: compact CAN settings, monochrome white icons, collapsible diagnostics')
