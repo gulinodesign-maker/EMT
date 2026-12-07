@@ -9,6 +9,17 @@ L'aggiornamento usa il `GITHUB_TOKEN` del workflow, con privilegi limitati. Se `
 ## Registro automatico
 
 <!-- BUILD_HISTORY_AUTO_START -->
+<!-- EMT_RUN:47810260760:ATTEMPT:1 -->
+### 2026-12-07T11:27:22Z — CI #508 · emt-150-immediate-soc · tentativo 1
+
+- **Esecuzione:** [GitHub Actions 47810260760](https://github.com/gulinodesign-maker/EMT/actions/runs/47810260760); avvio 2026-12-07T11:27:22Z UTC; aggiornamento finale 2026-12-07T11:31:32Z UTC; registrazione 2026-12-07T11:31:42+00:00 UTC; evento pull_request.
+- **Commit:** [25449da9fea2](https://github.com/gulinodesign-maker/EMT/commit/25449da9fea23f8727fc00d35d13dd4d764eccab); versione **1.0**; build **150**.
+- **Esito workflow:** **SUCCESS**.
+- **Test automatici:** Controlli strutturali Python: **RIUSCITO**; Test protocollo JK Bluetooth (sola lettura): **RIUSCITO**; Test barre dinamiche: **RIUSCITO**.
+- **Compilazione simulatore:** **RIUSCITO**.
+- **Errori rilevati:** Nessun passaggio fallito riportato dall'API GitHub.
+- **File modificati nel commit:** Ecojumbo/Views/CockpitComponents.swift.
+
 <!-- EMT_RUN:47785347111:ATTEMPT:1 -->
 ### 2026-12-07T08:58:38Z — CI #507 · emt-150-immediate-soc · tentativo 1
 
