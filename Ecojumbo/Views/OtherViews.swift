@@ -347,6 +347,7 @@ private struct CANBatteryEstimateSettings: View {
     @State private var usable = 45.0
     @State private var volts = 60.0
     @State private var chemistry = "Non definita"
+    @State private var series = 0.0
     @State private var reserve = 10.0
     @State private var manualPercent = 80.0
     @State private var showPartial = false
@@ -370,7 +371,7 @@ private struct CANBatteryEstimateSettings: View {
             if let soc = estimate.soc {
                 ProgressView(value: soc).tint(.primary)
             } else {
-                Text("Premi Pieno dopo la ricarica.")
+                Text(estimate.effectiveSeriesCells == nil ? "Imposta chimica e celle in serie del pacco." : "In attesa della prima tensione CAN valida.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             if estimate.possibleCharge || estimate.uncertainCoverage {
@@ -378,7 +379,7 @@ private struct CANBatteryEstimateSettings: View {
                     Image(systemName: "exclamationmark.triangle")
                         .symbolRenderingMode(.monochrome).foregroundStyle(Color.white)
                         .padding(6).background(Color(white: 0.19), in: RoundedRectangle(cornerRadius: 7))
-                    Text(estimate.possibleCharge ? "Possibile ricarica. Verifica la carica." : "Stima da verificare: dati mancanti.")
+                    Text(estimate.possibleCharge ? "Possibile ricarica fuori monitoraggio." : (estimate.provisionalSOC == true ? "Stima indicativa da tensione e corrente; affinamento in corso." : "Stima da verificare: dati mancanti."))
                         .font(.footnote).foregroundStyle(.orange)
                 }
             }
@@ -405,7 +406,7 @@ private struct CANBatteryEstimateSettings: View {
             if sevcon.autoEstimateRunning {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Text("Stima automatica").font(.subheadline.weight(.semibold))
+                        Text("Affinamento della stima").font(.subheadline.weight(.semibold))
                         Spacer()
                         Text("\(sevcon.autoEstimateSeconds) s").monospacedDigit().font(.headline)
                     }
@@ -432,17 +433,19 @@ private struct CANBatteryEstimateSettings: View {
                 Picker("Chimica", selection: $chemistry) {
                     ForEach(["Non definita", "LiFePO4", "Li-ion NMC/NCA", "Piombo", "Altro"], id: \.self) { Text($0) }
                 }
+                CANValueWheel(title: "Celle in serie (0 = auto)", unit: "S", value: $series, lower: 0, upper: 60, step: 1)
+                if series == 0 { Text("Celle stimate: " + (estimate.effectiveSeriesCells.map { String($0) } ?? "—") + " · verifica il numero reale.").font(.caption).foregroundStyle(.secondary) }
                 CANValueWheel(title: "Riserva autonomia", unit: "%", value: $reserve, lower: 0, upper: 30, step: 1)
                 Button {
                     sevcon.configureBattery(nominal: usable == estimate.usableAh ? estimate.nominalAh : usable,
                         usable: usable, volts: volts, chemistry: chemistry,
-                        consumption: estimate.initialWhPerKm, reserve: reserve)
+                        consumption: estimate.initialWhPerKm, reserve: reserve, series: series > 0 ? Int(series) : nil)
                     saved = true
                 } label: {
                     CANSetupAction(title: "Salva", symbol: "checkmark")
                 }.buttonStyle(.plain)
                 if saved { Text("Salvato").font(.caption).foregroundStyle(.secondary) }
-                Text("Cambiare batteria richiede una nuova sincronizzazione.")
+                Text("La stima parte da sola con dati CAN validi. Pieno e sincronizzazione sono facoltativi e migliorano la precisione; conferma il numero reale di celle.")
                     .font(.caption).foregroundStyle(.secondary)
             } label: {
                 Label {
@@ -457,11 +460,12 @@ private struct CANBatteryEstimateSettings: View {
         }
         .onAppear {
             usable = estimate.usableAh; volts = estimate.nominalV
-            chemistry = estimate.chemistry; reserve = estimate.reservePercent
+            chemistry = estimate.chemistry; reserve = estimate.reservePercent; series = Double(estimate.seriesCells ?? 0)
         }
         .onChange(of: usable) { _, _ in saved = false }
         .onChange(of: volts) { _, _ in saved = false }
         .onChange(of: chemistry) { _, _ in saved = false }
+        .onChange(of: series) { _, _ in saved = false }
         .onChange(of: reserve) { _, _ in saved = false }
         .confirmationDialog("Confermi la carica effettiva?", isPresented: $confirmSync, titleVisibility: .visible) {
             Button(String(format: "Imposta %.0f%%", targetPercent)) {
@@ -478,7 +482,7 @@ private struct CANBatteryEstimateSettings: View {
 private struct CANDiagnosticSettings: View {
     @EnvironmentObject private var sevcon: EMTSevconReader
     @EnvironmentObject private var gps: GPSRideManager
-    @AppStorage("ecojumbo.can.circumference") private var canCircumference = Double.pi * ((13 * 25.4 + 2 * 130 * 0.60) / 1000)
+    @AppStorage("ecojumbo.can.circumference") private var canCircumference: Double = 0.4862 * Double.pi
     @State private var showDiagnostics = false
     private let columns = [GridItem(.flexible()), GridItem(.flexible())]
     var body: some View {
@@ -520,7 +524,7 @@ private struct CANDiagnosticSettings: View {
 
 struct EcoSettingsView: View {
     @EnvironmentObject private var sevcon: EMTSevconReader
-    @AppStorage("ecojumbo.can.circumference") private var canCircumference = Double.pi * ((13 * 25.4 + 2 * 130 * 0.60) / 1000)
+    @AppStorage("ecojumbo.can.circumference") private var canCircumference: Double = 0.4862 * Double.pi
     @AppStorage("ecojumbo.can.useGPS") private var canUseGPS = false
     @EnvironmentObject private var gps: GPSRideManager
     @EnvironmentObject private var bluetooth: JKBluetoothManager

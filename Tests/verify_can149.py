@@ -9,9 +9,9 @@ assert 'updateRestCountdown(now: now)' in b
 assert 'guard lastRestCurrentAt != ct' in b
 assert 'ProgressView(value: Double(60 - sevcon.autoEstimateSeconds), total: 60)' in u
 assert 'sevcon.startAutomaticSOC()' in u and 'sevcon.cancelAutomaticSOC()' in u
-assert 'Dati appresi insufficienti' in b
-assert 'applyAutomaticSOC(percent: percent)' in b
-assert 'CURRENT_PROJECT_VERSION = 149;' in (r/'Ecojumbo.xcodeproj/project.pbxproj').read_text()
+assert 'batteryEstimate.seedSOC(volts: voltage, at: now)' in b
+assert 'batteryEstimate.refineSOC(volts: mean, at: now)' in b
+assert 'CURRENT_PROJECT_VERSION = 150;' in (r/'Ecojumbo.xcodeproj/project.pbxproj').read_text()
 with tempfile.TemporaryDirectory() as d:
     p=Path(d)/'main.swift'
     p.write_text('import Foundation\n'+model+'''
