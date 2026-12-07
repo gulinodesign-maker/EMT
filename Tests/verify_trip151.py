@@ -9,6 +9,10 @@ assert 'if usesCANDistance151 {' in g
 assert 'tripKm += increment' in g and g.count('tripKm += increment') == 1
 assert 'tripRPMSample151 = nil' in b
 assert 'gps.observeCANTrip151(sample)' in u and 'gps.refreshTripSource151()' in u
+# Regression: state must live in GPSRideManager, not EcoPowerMotionManager.
+before, gps = g.split('final class GPSRideManager:', 1)
+for declaration in ('private var canTrip151 =', 'private var lastCANSelection151:', 'private var sourceChangedAt151 ='):
+    assert declaration in gps and declaration not in before, declaration
 with tempfile.TemporaryDirectory() as d:
     p=Path(d)/'main.swift'
     p.write_text('import Foundation\n'+model+'''

@@ -37,9 +37,6 @@ final class EcoPowerMotionManager: ObservableObject {
     private var pendingSince: Date?
     private var lastTransition: Date = .distantPast
     private var started = false
-    private var canTrip151 = EMTTripDistance151()
-    private var lastCANSelection151: Bool?
-    private var sourceChangedAt151 = Date.distantPast
     private var inclinationActive = false
     private var latestInclinationGravity: VehicleGravityVector?
     private var inclinationZeroGravity: VehicleGravityVector?
@@ -336,6 +333,9 @@ final class GPSRideManager: NSObject, ObservableObject, @preconcurrency CLLocati
     private var lastValidAt: Date?
     private var lastMotionAt: Date?
     private var started = false
+    private var canTrip151 = EMTTripDistance151()
+    private var lastCANSelection151: Bool?
+    private var sourceChangedAt151 = Date.distantPast
 
     override init() {
         tripKm = UserDefaults.standard.double(forKey: "ecojumbo.gps.tripKm")

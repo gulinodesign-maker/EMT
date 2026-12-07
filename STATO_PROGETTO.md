@@ -1,3 +1,7 @@
+## Correzione compilazione 151
+
+Spostate le tre variabili di stato Trip CAN nella classe GPSRideManager; aggiunto controllo di regressione sulla posizione delle dichiarazioni. Numero build 151 invariato: il precedente tentativo non è arrivato all'upload Apple. Test su strada ancora necessario.
+
 ## Build 151 — Trip/ODO da sorgente selezionata
 
 Distanza CAN integrata dai campioni RPM autenticati e circonferenza configurata; nessun incremento da GPS in modalità CAN, niente stima durante interruzioni >3 s, reset baseline al cambio sorgente o reset Trip. ODO continua se inizializzato; chiavi persistenti precedenti conservate. GPS continua a gestire mappa/altitudine. Nessuna modifica alla grafica, al SOC o ai comandi centralina. Test su strada necessario.
