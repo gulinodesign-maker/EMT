@@ -1913,7 +1913,7 @@ struct GPSCockpitDashboard: View {
     @EnvironmentObject private var sevcon: EMTSevconReader
     @Environment(\.colorScheme) private var colorScheme
     @AppStorage("ecojumbo.can.useGPS") private var canUseGPS = false
-    @AppStorage("ecojumbo.can.circumference") private var canCircumference = Double.pi * ((13 * 25.4 + 2 * 130 * 0.60) / 1000)
+    @AppStorage("ecojumbo.can.circumference") private var canCircumference: Double = 0.4862 * Double.pi
     private var isCAN: Bool { vehicleMode == EcoVehicleMode.sevcon.rawValue }
     private var selectedSpeed: Double? { isCAN && !canUseGPS ? sevcon.speed(circumference: canCircumference) : gps.currentSpeed(at: now) }
     @EnvironmentObject private var gps: GPSRideManager
