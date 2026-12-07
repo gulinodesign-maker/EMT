@@ -1,0 +1,2 @@
+EMT 1.0 (149)
+Stima auto avviata una volta, barra 60 s con tempo residuo e causa del reset, fine automatica. Distinti campioni correnti, dati freschi entro 3 s, tensione entro 0.6 V complessivi, corrente bassa 1.5–3 A secondo capacità, RPM <=1. Timeout totale 180 s. Apprendimento separato dalla finestra del calcolo autonomia. Nessuna percentuale inventata se dati appresi insufficienti; conserva SOC precedente. Stima indicativa, non misura BMS. Nessuna modifica CAN. Test hardware richiesto.

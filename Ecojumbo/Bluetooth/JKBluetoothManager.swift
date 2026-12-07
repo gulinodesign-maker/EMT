@@ -352,6 +352,37 @@ struct EMTBatteryEstimate: Codable {
 }
 // END CAN BATTERY MODEL 144
 
+
+// BEGIN REST COUNTDOWN 149
+// Only fresh, distinct current samples count. Monotonic time, no synthetic samples.
+struct EMTRestCountdown {
+    static let duration = 60.0
+    private(set) var elapsed = 0.0
+    private(set) var averageVoltage: Double?
+    private var start: Double?
+    private var last: Double?
+    private var minV = 0.0
+    private var maxV = 0.0
+    private var sumV = 0.0
+    private var count = 0
+    mutating func reset() { self = Self() }
+    // Return true only after a continuous qualifying interval of distinct samples.
+    mutating func sample(at time: Double, volts: Double) -> Bool {
+        guard time.isFinite, volts.isFinite, (1...160).contains(volts) else { reset(); return false }
+        if let last, time <= last { return elapsed >= Self.duration }
+        if let last, time - last > 3.0 { reset() }
+        if start != nil && max(maxV, volts) - min(minV, volts) > 0.6 { reset() }
+        if start == nil { start = time; minV = volts; maxV = volts }
+        minV = min(minV, volts); maxV = max(maxV, volts)
+        last = time
+        sumV += volts; count += 1
+        averageVoltage = sumV / Double(count)
+        elapsed = min(Self.duration, max(0, time - (start ?? time)))
+        return elapsed >= Self.duration
+    }
+}
+// END REST COUNTDOWN 149
+
 // EMT 143: telemetry only, with the single documented session authentication
 // used on this exact Ecojumbo in SEVCON Manager. No configuration downloads,
 // NMT commands, persistence commands or arbitrary CAN transmit interface.
@@ -377,7 +408,14 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
     private var rangeSample: (date: Date, watts: Double, speed: Double)?
     private var lastBatterySave = Date.distantPast
     private var previousRest: (Double, Date)?
-    private var restWindow: (Date, Double)?
+    private var passiveRest = EMTRestCountdown()
+    private var requestedRest = EMTRestCountdown()
+    private var lastRestCurrentAt: Date?
+    private var autoStarted: Double?
+    @Published private(set) var autoEstimateRunning = false
+    @Published private(set) var autoEstimateSeconds = 60
+    @Published private(set) var autoEstimateMessage = ""
+    private var lowLoadLimit: Double { min(3, max(1.5, batteryEstimate.usableAh * 0.03)) }
     private var restChecked = false
     private static func loadBatteryEstimate() -> EMTBatteryEstimate {
         guard let data = UserDefaults.standard.data(forKey: batteryKey),
@@ -396,40 +434,101 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
     }
     func configureBattery(nominal: Double, usable: Double, volts: Double, chemistry: String,
                           consumption: Double, reserve: Double) {
+        cancelAutomaticSOC(message: "Configurazione modificata")
+        autoEstimateMessage = ""
+        passiveRest.reset()
         batteryEstimate.configure(nominal: nominal, usable: usable, volts: volts,
                                   chemistry: chemistry, consumption: consumption, reserve: reserve)
         if batteryEstimate.lastAnchor == nil {
-            chargeSample = nil; rangeSample = nil; restWindow = nil; previousRest = nil
+            chargeSample = nil; rangeSample = nil; previousRest = nil
         }
         persistBattery(force: true)
     }
     func synchronizeBattery(percent: Double) {
+        cancelAutomaticSOC(message: "Carica sincronizzata")
+        autoEstimateMessage = ""
+        passiveRest.reset()
         batteryEstimate.synchronize(percent: percent, at: Date())
-        chargeSample = nil; rangeSample = nil; restWindow = nil; previousRest = nil
+        chargeSample = nil; rangeSample = nil; previousRest = nil
         persistBattery(force: true)
     }
-    func automaticSOCProposal() -> (Double?, String) {
-        let now = Date()
-        guard telemetryActive, let voltage, let amps = current, let rpm,
-              let rest = restWindow, now.timeIntervalSince(rest.0) >= 60,
+    func startAutomaticSOC() {
+        guard !autoEstimateRunning else { return }
+        guard telemetryActive, accessLevel == 4 else {
+            autoEstimateMessage = "Collega la centralina prima di avviare la stima."; return
+        }
+        requestedRest.reset()
+        autoEstimateSeconds = 60
+        autoEstimateMessage = "Scooter fermo · acquisizione in corso"
+        autoStarted = ProcessInfo.processInfo.systemUptime
+        autoEstimateRunning = true
+    }
+    func cancelAutomaticSOC(message: String = "Stima annullata") {
+        guard autoEstimateRunning else { return }
+        autoEstimateRunning = false; autoStarted = nil
+        requestedRest.reset(); autoEstimateSeconds = 60
+        autoEstimateMessage = message
+    }
+    private func invalidateRest(_ reason: String) {
+        passiveRest.reset(); requestedRest.reset()
+        if autoEstimateRunning {
+            if autoEstimateSeconds != 60 { autoEstimateSeconds = 60 }
+            if autoEstimateMessage != reason { autoEstimateMessage = reason }
+        }
+    }
+    private func updateRestCountdown(now: Date) {
+        let uptime = ProcessInfo.processInfo.systemUptime
+        if let started = autoStarted, uptime - started >= 180 {
+            cancelAutomaticSOC(message: "Stima non completata: " + autoEstimateMessage)
+        }
+        guard accessLevel == 4, let voltage, let amps = current, let rpm,
               let vt = voltageAt, let rt = rpmAt, let ct = currentAt,
-              now.timeIntervalSince(vt) <= 1.5, now.timeIntervalSince(rt) <= 1.5,
-              now.timeIntervalSince(ct) <= 1.5,
-              abs(amps) <= 1, abs(rpm) <= 1, abs(rest.1 - voltage) <= 0.3 else {
-            return (nil, "Quadro acceso, scooter fermo e batteria già a riposo: attendi almeno 60 s di dati stabili.")
+              now.timeIntervalSince(vt) <= 3, now.timeIntervalSince(rt) <= 3,
+              now.timeIntervalSince(ct) <= 3,
+              voltage.isFinite, (1...160).contains(voltage),
+              rpm.isFinite, amps.isFinite else {
+            invalidateRest("Attendo dati CAN aggiornati"); return
         }
+        guard abs(rpm) <= 1 else { invalidateRest("Scooter in movimento"); return }
+        guard abs(amps) <= lowLoadLimit else {
+            invalidateRest(String(format: "Carico %.1f A · limite %.1f A", abs(amps), lowLoadLimit)); return
+        }
+        guard lastRestCurrentAt != ct else { return }
+        lastRestCurrentAt = ct
+        // Learning no longer depends on the stricter range/power integration window.
+        let passiveReady = passiveRest.sample(at: uptime, volts: voltage)
+        if passiveReady, let mean = passiveRest.averageVoltage {
+            batteryEstimate.observeRest(volts: mean, at: now, previous: restChecked ? nil : previousRest)
+            restChecked = true
+            batteryEstimate.learnVoltage(volts: mean)
+            passiveRest.reset()
+            persistBattery()
+        }
+        guard autoEstimateRunning else { return }
+        let previousElapsed = requestedRest.elapsed
+        let complete = requestedRest.sample(at: uptime, volts: voltage)
+        let seconds = max(0, Int(ceil(EMTRestCountdown.duration - requestedRest.elapsed)))
+        if autoEstimateSeconds != seconds { autoEstimateSeconds = seconds }
+        let message = requestedRest.elapsed < previousElapsed
+            ? "Tensione variabile o pausa nei dati · riparto"
+            : String(format: "%.1f V · %.1f A · scooter fermo", voltage, amps)
+        if autoEstimateMessage != message { autoEstimateMessage = message }
+        guard complete, let mean = requestedRest.averageVoltage else { return }
+        autoEstimateRunning = false; autoStarted = nil; autoEstimateSeconds = 0
         if !batteryEstimate.uncertainCoverage, !batteryEstimate.possibleCharge, let soc = batteryEstimate.soc {
-            return (nil, String(format: "Carica già stimata dal CAN: circa %.0f%%. Non occorre risincronizzare.", soc * 100))
+            autoEstimateMessage = String(format: "Carica già stimata dal CAN: ~%.0f%%", soc * 100)
+        } else if let percent = batteryEstimate.voltageProposal(volts: mean) {
+            applyAutomaticSOC(percent: percent)
+            autoEstimateMessage = String(format: "Stima aggiornata: ~%.0f%% · indicativa", percent)
+        } else {
+            autoEstimateMessage = String(format: "Misura completata (%.1f V). Dati appresi insufficienti: usa Pieno dopo la ricarica o una %% nota.", mean)
         }
-        guard let percent = batteryEstimate.voltageProposal(volts: voltage) else {
-            return (nil, "Dati appresi ancora insufficienti o tensione poco indicativa. Usa Pieno dopo una ricarica completa oppure una percentuale nota. EMT imparerà durante l'uso.")
-        }
-        return (percent, String(format: "Stima da dati appresi: %.1f V. Valore indicativo, soprattutto per LiFePO4.", voltage))
     }
     func applyAutomaticSOC(percent: Double) {
         batteryEstimate.synchronize(percent: percent, at: Date())
         batteryEstimate.uncertainCoverage = true
-        chargeSample = nil; rangeSample = nil; restWindow = nil; previousRest = nil
+        chargeSample = nil; rangeSample = nil; previousRest = nil
+        passiveRest.reset()
         persistBattery(force: true)
     }
     private func updateBattery(amps: Double, now: Date) {
@@ -458,16 +557,7 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
                 }
             }
             rangeSample = (now, watts, speed)
-            if abs(amps) <= 1, abs(rpm) <= 1 {
-                if let rest = restWindow, abs(rest.1 - voltage) <= 0.3 {
-                    if now.timeIntervalSince(rest.0) >= 10 {
-                        batteryEstimate.observeRest(volts: voltage, at: now, previous: restChecked ? nil : previousRest)
-                        restChecked = true
-                        if now.timeIntervalSince(rest.0) >= 60 { batteryEstimate.learnVoltage(volts: voltage) }
-                    }
-                } else { restWindow = (now, voltage) }
-            } else { restWindow = nil }
-        } else { rangeSample = nil; restWindow = nil }
+        } else { rangeSample = nil }
         persistBattery()
     }
     private static let service = CBUUID(string: "4FAFC201-1FB5-459E-8FCC-C5C9C331914B")
@@ -534,8 +624,10 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
         beginConnection()
     }
     private func clearLive() {
+        cancelAutomaticSOC(message: "Collegamento interrotto. Riprova Stima auto.")
+        passiveRest.reset(); lastRestCurrentAt = nil
         if chargeSample != nil { batteryEstimate.noteGap(); persistBattery(force: true) }
-        chargeSample = nil; rangeSample = nil; restWindow = nil
+        chargeSample = nil; rangeSample = nil
         rpm = nil; voltage = nil; current = nil; lastPower = nil
         rpmAt = nil; voltageAt = nil; currentAt = nil; telemetryActive = false
     }
@@ -655,6 +747,7 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
         if let t = voltageAt, now.timeIntervalSince(t) > 3 { voltage = nil; voltageAt = nil; lastPower = nil }
         if let t = currentAt, now.timeIntervalSince(t) > 3 { current = nil; currentAt = nil; lastPower = nil }
         telemetryActive = rpm != nil && voltage != nil && current != nil
+        updateRestCountdown(now: now)
         guard ready, statusAck else {
             if now.timeIntervalSince(attemptAt) > 15 { fail("Attesa Waveshare / firmware 1 Mbps", reconnect: true) }
             return

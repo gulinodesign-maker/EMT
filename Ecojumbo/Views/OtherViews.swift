@@ -347,9 +347,6 @@ private struct CANBatteryEstimateSettings: View {
     @State private var usable = 45.0
     @State private var volts = 60.0
     @State private var chemistry = "Non definita"
-    @State private var autoMessage = ""
-    @State private var autoPercent: Double?
-    @State private var showAuto = false
     @State private var reserve = 10.0
     @State private var manualPercent = 80.0
     @State private var showPartial = false
@@ -396,14 +393,30 @@ private struct CANBatteryEstimateSettings: View {
                     CANSetupAction(title: "Sincronizza %", symbol: "slider.horizontal.3")
                 }.buttonStyle(.plain)
                 Button {
-                    let result = sevcon.automaticSOCProposal()
-                    autoPercent = result.0; autoMessage = result.1; showAuto = true
+                    if sevcon.autoEstimateRunning { sevcon.cancelAutomaticSOC() }
+                    else { sevcon.startAutomaticSOC() }
                 } label: {
-                    CANSetupAction(title: "Stima auto", symbol: "wand.and.stars")
+                    CANSetupAction(title: sevcon.autoEstimateRunning ? "Annulla" : "Stima auto",
+                                   symbol: sevcon.autoEstimateRunning ? "stop.circle" : "wand.and.stars")
                 }.buttonStyle(.plain)
-                    .accessibilityLabel("Stima automatica")
+                    .accessibilityLabel(sevcon.autoEstimateRunning ? "Annulla stima" : "Stima automatica")
             }
             .listRowSeparator(.hidden)
+            if sevcon.autoEstimateRunning {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Stima automatica").font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Text("\(sevcon.autoEstimateSeconds) s").monospacedDigit().font(.headline)
+                    }
+                    ProgressView(value: Double(60 - sevcon.autoEstimateSeconds), total: 60)
+                        .tint(Color.white)
+                    Text(sevcon.autoEstimateMessage).font(.caption).foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+            } else if !sevcon.autoEstimateMessage.isEmpty {
+                Text(sevcon.autoEstimateMessage).font(.footnote).foregroundStyle(.secondary)
+            }
             if showPartial {
                 HStack {
                     Slider(value: $manualPercent, in: 0...100, step: 1)
@@ -450,12 +463,6 @@ private struct CANBatteryEstimateSettings: View {
         .onChange(of: volts) { _, _ in saved = false }
         .onChange(of: chemistry) { _, _ in saved = false }
         .onChange(of: reserve) { _, _ in saved = false }
-        .alert("Stima automatica", isPresented: $showAuto) {
-            if let percent = autoPercent {
-                Button(String(format: "Usa circa %.0f%%", percent)) { sevcon.applyAutomaticSOC(percent: percent) }
-            }
-            Button("Chiudi", role: .cancel) {}
-        } message: { Text(autoMessage) }
         .confirmationDialog("Confermi la carica effettiva?", isPresented: $confirmSync, titleVisibility: .visible) {
             Button(String(format: "Imposta %.0f%%", targetPercent)) {
                 sevcon.synchronizeBattery(percent: targetPercent)

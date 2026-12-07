@@ -23,6 +23,7 @@ runpy.run_path(str(root / 'Tests/verify_can145.py'))
 runpy.run_path(str(root / 'Tests/verify_can146.py'))
 runpy.run_path(str(root / 'Tests/verify_can147.py'))
 runpy.run_path(str(root / 'Tests/verify_can148.py'))
+runpy.run_path(str(root / 'Tests/verify_can149.py'))
 assert (root / 'Ecojumbo/Assets.xcassets/AppIcon.appiconset/AppIcon.png').stat().st_size > 10000
 iconmeta = json.loads((root / 'Ecojumbo/Assets.xcassets/AppIcon.appiconset/Contents.json').read_text())
 assert iconmeta['images'][0]['size'] == '1024x1024'
