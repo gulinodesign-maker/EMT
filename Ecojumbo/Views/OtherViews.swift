@@ -482,7 +482,7 @@ private struct CANBatteryEstimateSettings: View {
 private struct CANDiagnosticSettings: View {
     @EnvironmentObject private var sevcon: EMTSevconReader
     @EnvironmentObject private var gps: GPSRideManager
-    @AppStorage("ecojumbo.can.circumference") private var canCircumference = Double.pi * ((13 * 25.4 + 2 * 130 * 0.60) / 1000)
+    @AppStorage("ecojumbo.can.circumference") private var canCircumference: Double = 0.4862 * Double.pi
     @State private var showDiagnostics = false
     private let columns = [GridItem(.flexible()), GridItem(.flexible())]
     var body: some View {
@@ -524,7 +524,7 @@ private struct CANDiagnosticSettings: View {
 
 struct EcoSettingsView: View {
     @EnvironmentObject private var sevcon: EMTSevconReader
-    @AppStorage("ecojumbo.can.circumference") private var canCircumference = Double.pi * ((13 * 25.4 + 2 * 130 * 0.60) / 1000)
+    @AppStorage("ecojumbo.can.circumference") private var canCircumference: Double = 0.4862 * Double.pi
     @AppStorage("ecojumbo.can.useGPS") private var canUseGPS = false
     @EnvironmentObject private var gps: GPSRideManager
     @EnvironmentObject private var bluetooth: JKBluetoothManager
