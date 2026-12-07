@@ -30,3 +30,5 @@ assert iconmeta['images'][0]['size'] == '1024x1024'
 print('OK — project files, Info.plist, privacy, icon, iPhone target, read-only commands')
 
 runpy.run_path(str(root / 'Tests/verify_can150.py'))
+
+runpy.run_path(str(root / 'Tests/verify_trip151.py'))

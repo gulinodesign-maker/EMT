@@ -101,6 +101,9 @@ struct EcojumboRootView: View {
     @Environment(\.colorScheme) private var systemAppearance
     @EnvironmentObject private var gps: GPSRideManager
     @EnvironmentObject private var bluetooth: JKBluetoothManager
+    @EnvironmentObject private var sevcon: EMTSevconReader
+    @AppStorage("ecojumbo.vehicle.mode") private var tripMode151 = EcoVehicleMode.bms.rawValue
+    @AppStorage("ecojumbo.can.useGPS") private var tripUseGPS151 = false
     @AppStorage("ecojumbo.theme") private var themeName = "Rame"
     @AppStorage("ecojumbo.themeRevision") private var themeRevision = 0
     @AppStorage("ecojumbo.appearanceMode") private var appearanceMode = EcoAppearanceMode.dark.rawValue
@@ -185,6 +188,7 @@ struct EcojumboRootView: View {
         .onAppear {
             UIDevice.current.beginGeneratingDeviceOrientationNotifications()
             EcojumboOrientationPolicy.update(for: selected, force: true)
+            gps.refreshTripSource151()
             gps.start()
             bluetooth.applyFormat(JKFrameFormat(rawValue: UserDefaults.standard.string(forKey: "ecojumbo.frameFormat") ?? "Automatico") ?? .automatic,
                                   cells: UserDefaults.standard.integer(forKey: "ecojumbo.cellCount") == 0 ? 20 : UserDefaults.standard.integer(forKey: "ecojumbo.cellCount"))
@@ -208,6 +212,9 @@ struct EcojumboRootView: View {
         .onReceive(bluetooth.$snapshot) { snapshot in
             if snapshot != nil { bluetooth.session.observeDistance(gps.tripKm) }
         }
+        .onChange(of: tripMode151) { _, _ in gps.refreshTripSource151() }
+        .onChange(of: tripUseGPS151) { _, _ in gps.refreshTripSource151() }
+        .onReceive(sevcon.$tripRPMSample151) { sample in gps.observeCANTrip151(sample) }
         .onReceive(gps.$tripKm) { km in
             if bluetooth.snapshot != nil { bluetooth.session.observeDistance(km) }
         }

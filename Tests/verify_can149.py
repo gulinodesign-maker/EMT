@@ -11,7 +11,7 @@ assert 'ProgressView(value: Double(60 - sevcon.autoEstimateSeconds), total: 60)'
 assert 'sevcon.startAutomaticSOC()' in u and 'sevcon.cancelAutomaticSOC()' in u
 assert 'batteryEstimate.seedSOC(volts: voltage, at: now)' in b
 assert 'batteryEstimate.refineSOC(volts: mean, at: now)' in b
-assert 'CURRENT_PROJECT_VERSION = 150;' in (r/'Ecojumbo.xcodeproj/project.pbxproj').read_text()
+assert 'CURRENT_PROJECT_VERSION = 151;' in (r/'Ecojumbo.xcodeproj/project.pbxproj').read_text()
 with tempfile.TemporaryDirectory() as d:
     p=Path(d)/'main.swift'
     p.write_text('import Foundation\n'+model+'''

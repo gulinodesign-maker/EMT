@@ -37,6 +37,9 @@ final class EcoPowerMotionManager: ObservableObject {
     private var pendingSince: Date?
     private var lastTransition: Date = .distantPast
     private var started = false
+    private var canTrip151 = EMTTripDistance151()
+    private var lastCANSelection151: Bool?
+    private var sourceChangedAt151 = Date.distantPast
     private var inclinationActive = false
     private var latestInclinationGravity: VehicleGravityVector?
     private var inclinationZeroGravity: VehicleGravityVector?
@@ -257,7 +260,44 @@ struct EcoCompletedTrip: Codable, Equatable {
     let distanceKm: Double
 }
 
-/// GPS del telefono: nessuna velocità o distanza è simulata.
+// BEGIN TRIP DISTANCE MODEL 151
+struct EMTRPMSample151 {
+    let rpm: Double
+    let date: Date
+}
+struct EMTTripDistance151 {
+    struct Increment {
+        let km: Double
+        let movingSeconds: Double
+    }
+    private var previous: EMTRPMSample151?
+    private var circumference: Double?
+    mutating func reset() { previous = nil; circumference = nil }
+    mutating func ingest(_ sample: EMTRPMSample151?, circumference newCircumference: Double,
+                         now: Date) -> Increment? {
+        guard let sample, sample.rpm.isFinite, newCircumference.isFinite,
+              (0.5...3.5).contains(newCircumference),
+              abs(sample.rpm) * newCircumference * 0.06 <= 180,
+              (0...3).contains(now.timeIntervalSince(sample.date)) else {
+            reset(); return nil
+        }
+        if circumference != newCircumference { reset() }
+        circumference = newCircumference
+        guard let last = previous else { previous = sample; return nil }
+        let dt = sample.date.timeIntervalSince(last.date)
+        guard dt > 0 else { return nil } // repeated/stale sample never advances trip
+        previous = sample
+        guard dt <= 3 else { return nil } // never fill gaps
+        let a = abs(last.rpm) <= 1 ? 0 : abs(last.rpm)
+        let b = abs(sample.rpm) <= 1 ? 0 : abs(sample.rpm)
+        let km = (a + b) / 2 * newCircumference * dt / 60_000
+        guard km.isFinite, km > 0 else { return nil }
+        return Increment(km: km, movingSeconds: dt)
+    }
+}
+// END TRIP DISTANCE MODEL 151
+
+/// GPS del telefono e distanza CAN da RPM reali: nessuna distanza simulata.
 /// Le distanze accumulate riguardano soltanto le posizioni ricevute con app in uso.
 @MainActor
 final class GPSRideManager: NSObject, ObservableObject, @preconcurrency CLLocationManagerDelegate {
@@ -437,6 +477,37 @@ final class GPSRideManager: NSObject, ObservableObject, @preconcurrency CLLocati
         state = "GPS in pausa"
     }
 
+    private var usesCANDistance151: Bool {
+        UserDefaults.standard.string(forKey: "ecojumbo.vehicle.mode") == EcoVehicleMode.sevcon.rawValue
+            && !UserDefaults.standard.bool(forKey: "ecojumbo.can.useGPS")
+    }
+    func refreshTripSource151() {
+        let selected = usesCANDistance151
+        guard lastCANSelection151 != selected else { return }
+        lastCANSelection151 = selected
+        sourceChangedAt151 = Date()
+        previousLocation = nil
+        lastMotionAt = nil
+        canTrip151.reset()
+    }
+    func observeCANTrip151(_ sample: EMTRPMSample151?) {
+        refreshTripSource151()
+        guard usesCANDistance151 else { canTrip151.reset(); return }
+        if let sample, sample.date < sourceChangedAt151 { return }
+        let circumference = UserDefaults.standard.object(forKey: "ecojumbo.can.circumference") as? Double ?? (0.4862 * Double.pi)
+        guard let increment = canTrip151.ingest(sample, circumference: circumference, now: Date()) else { return }
+        addTripDistance151(increment.km)
+        movingSeconds += increment.movingSeconds
+        UserDefaults.standard.set(movingSeconds, forKey: "ecojumbo.gps.movingSeconds")
+    }
+    private func addTripDistance151(_ increment: Double) {
+        guard increment.isFinite, increment > 0 else { return }
+        tripKm += increment
+        if hasOdometer { totalKm += increment }
+        UserDefaults.standard.set(tripKm, forKey: "ecojumbo.gps.tripKm")
+        if hasOdometer { UserDefaults.standard.set(totalKm, forKey: "ecojumbo.gps.totalKm") }
+    }
+
     func setOdometer(_ kilometers: Double) {
         guard kilometers.isFinite && kilometers >= 0 && kilometers <= 9_999_999 else { return }
         totalKm = kilometers
@@ -527,6 +598,8 @@ final class GPSRideManager: NSObject, ObservableObject, @preconcurrency CLLocati
             }
         }
         tripKm = 0
+        canTrip151.reset()
+        sourceChangedAt151 = Date()
         track.removeAll()
         altitudeProfile.removeAll()
         UserDefaults.standard.removeObject(forKey: "ecojumbo.gps.track")
@@ -556,6 +629,7 @@ final class GPSRideManager: NSObject, ObservableObject, @preconcurrency CLLocati
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard started else { return }
+        refreshTripSource151()
         for fix in locations.sorted(by: { $0.timestamp < $1.timestamp }) {
             if abs(fix.timestamp.timeIntervalSinceNow) <= 25 {
                 lastGPSFixTime = fix.timestamp
@@ -616,6 +690,18 @@ final class GPSRideManager: NSObject, ObservableObject, @preconcurrency CLLocati
                 speedDiagnostic = "Velocità nativa non valida o non recente"
             }
 
+            // In CAN mode GPS is only for the actual route/altitude, never distance.
+            if usesCANDistance151 {
+                previousLocation = nil
+                lastMotionAt = nil
+                if fix.timestamp >= sourceChangedAt151 && abs(fix.timestamp.timeIntervalSinceNow) < 10
+                    && fix.horizontalAccuracy <= 35 {
+                    if fix.speed > 1.2 { recordRoutePoint(fix) }
+                    recordTripAltitude(fix)
+                }
+                continue
+            }
+            guard fix.timestamp >= sourceChangedAt151 else { continue }
             // Trip/odometro: filtri severi invariati contro il rumore GPS.
             guard abs(fix.timestamp.timeIntervalSinceNow) < 10,
                   fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= 35,
@@ -632,8 +718,7 @@ final class GPSRideManager: NSObject, ObservableObject, @preconcurrency CLLocati
                     // Rifiuta i salti dovuti al rumore GPS, soprattutto a veicolo fermo.
                     if fix.speed > 1.2 && meters >= 2 && meters <= dt * maxTrustedSpeed + 4 {
                         let increment = meters / 1000
-                        tripKm += increment
-                        if hasOdometer { totalKm += increment }
+                        addTripDistance151(increment)
                         // Accumula solo km realmente osservati DOPO il pieno.
                         // Non viene azzerato dal reset TRIP, né aggiornato in
                         // modalità BMS o prima della calibrazione esplicita.
@@ -643,10 +728,6 @@ final class GPSRideManager: NSObject, ObservableObject, @preconcurrency CLLocati
                             universalKmSinceFull += increment
                             UserDefaults.standard.set(universalKmSinceFull,
                                 forKey: "ecojumbo.vehicle.kmSinceFull")
-                        }
-                        UserDefaults.standard.set(tripKm, forKey: "ecojumbo.gps.tripKm")
-                        if hasOdometer {
-                            UserDefaults.standard.set(totalKm, forKey: "ecojumbo.gps.totalKm")
                         }
                         recordRoutePoint(fix)
                         recordTripAltitude(fix)

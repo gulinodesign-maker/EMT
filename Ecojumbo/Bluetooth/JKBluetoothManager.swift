@@ -453,6 +453,7 @@ struct EMTRestCountdown {
 final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentralManagerDelegate, @preconcurrency CBPeripheralDelegate {
     @Published private(set) var status = "CAN scollegato"
     @Published private(set) var rpm: Double?
+    @Published private(set) var tripRPMSample151: EMTRPMSample151?
     @Published private(set) var voltage: Double?
     @Published private(set) var current: Double?
     @Published private(set) var consumedKWh = 0.0
@@ -700,6 +701,7 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
         passiveRest.reset(); lastRestCurrentAt = nil
         if chargeSample != nil { batteryEstimate.noteGap(); persistBattery(force: true) }
         chargeSample = nil; rangeSample = nil
+        tripRPMSample151 = nil
         rpm = nil; voltage = nil; current = nil; lastPower = nil
         rpmAt = nil; voltageAt = nil; currentAt = nil; telemetryActive = false
     }
@@ -815,7 +817,7 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
     }
     private func tick() {
         let now = Date()
-        if let t = rpmAt, now.timeIntervalSince(t) > 3 { rpm = nil; rpmAt = nil }
+        if let t = rpmAt, now.timeIntervalSince(t) > 3 { rpm = nil; rpmAt = nil; tripRPMSample151 = nil }
         if let t = voltageAt, now.timeIntervalSince(t) > 3 { voltage = nil; voltageAt = nil; lastPower = nil }
         if let t = currentAt, now.timeIntervalSince(t) > 3 { current = nil; currentAt = nil; lastPower = nil }
         telemetryActive = rpm != nil && voltage != nil && current != nil
@@ -978,6 +980,9 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
             } else { fail("Accesso 4 non concesso · nessun nuovo tentativo"); return }
         } else if p.index == 0x606C && b[8] == 0x43 {
             rpm = Double(Int32(bitPattern: raw)); rpmAt = now
+            if accessLevel == 4 && canIdentified && firmwarePhase == 3 {
+                tripRPMSample151 = EMTRPMSample151(rpm: Double(Int32(bitPattern: raw)), date: now)
+            }
         } else if p.index == 0x5100 && b[8] == 0x4B {
             let low = UInt16(truncatingIfNeeded: raw)
             if p.sub == 1 { voltage = Double(low) / 16; voltageAt = now }

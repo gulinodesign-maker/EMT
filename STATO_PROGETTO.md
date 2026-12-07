@@ -1,3 +1,7 @@
+## Build 151 — Trip/ODO da sorgente selezionata
+
+Distanza CAN integrata dai campioni RPM autenticati e circonferenza configurata; nessun incremento da GPS in modalità CAN, niente stima durante interruzioni >3 s, reset baseline al cambio sorgente o reset Trip. ODO continua se inizializzato; chiavi persistenti precedenti conservate. GPS continua a gestire mappa/altitudine. Nessuna modifica alla grafica, al SOC o ai comandi centralina. Test su strada necessario.
+
 ## Build 134 — smusso +50% e tasto AZZERA ribassato (23 novembre 2026)
 
 **Richiesta:** allargare lo smusso alto-sinistro della card inclinometro almeno del 50%, mantenendo la stessa pendenza parallela alla top bar; AZZERA più in basso, sempre centrato fra rollio e beccheggio.
