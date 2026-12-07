@@ -17,5 +17,5 @@ assert 'firmware == Array("UK0319A44".utf8) + [0]' in b
 assert 'guard !active || terminal else { return }' in b
 assert 'terminal = !reconnect || uncertainLogin' in b
 assert 'resumeCANAfterBackground = sevcon.active && !sevcon.terminal && sevcon.accessLevel == 4' in a
-assert 'CURRENT_PROJECT_VERSION = 149;' in (r/'Ecojumbo.xcodeproj/project.pbxproj').read_text()
+assert 'CURRENT_PROJECT_VERSION = 150;' in (r/'Ecojumbo.xcodeproj/project.pbxproj').read_text()
 print('OK 148: single session action, authenticated telemetry, guarded reconnect, firmware validation')

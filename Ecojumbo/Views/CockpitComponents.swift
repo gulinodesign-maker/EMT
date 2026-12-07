@@ -3676,7 +3676,7 @@ private struct GPSExpandedReadings: View {
                                         ? sevcon.batteryEstimate.soc : live.map { Double($0.soc) / 100.0 },
                                       showsBar: true,
                                       scaleLabel: vehicleMode == EcoVehicleMode.sevcon.rawValue
-                                        ? (sevcon.batteryEstimate.uncertainCoverage || sevcon.batteryEstimate.possibleCharge ? "Stima da verificare" : "Stima CAN") : nil,
+                                        ? (sevcon.batteryEstimate.provisionalSOC == true ? "Stima indicativa" : (sevcon.batteryEstimate.uncertainCoverage || sevcon.batteryEstimate.possibleCharge ? "Stima da verificare" : "Stima CAN")) : nil,
                                       height: cardHeight)
 
                         telemetryTile("V BAT",

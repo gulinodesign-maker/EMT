@@ -231,6 +231,8 @@ struct EMTBatteryEstimate: Codable {
     }
     // Optional for compatibility with saved estimates from older releases.
     var learnedVoltagePoints: [VoltagePoint]?
+    var seriesCells: Int? // nil = inferred from nominal voltage; user can override
+    var provisionalSOC: Bool? // optional for backwards-compatible decoding
     var reservePercent = 10.0
     var remainingAh: Double?
     var lastAnchor: Date?
@@ -266,13 +268,14 @@ struct EMTBatteryEstimate: Codable {
         return true
     }
     mutating func configure(nominal: Double, usable: Double, volts: Double, chemistry: String,
-                            consumption: Double, reserve: Double) {
+                            consumption: Double, reserve: Double, series: Int? = nil) {
         var next = self
         next.nominalAh = nominal; next.usableAh = usable; next.nominalV = volts
         next.chemistry = chemistry; next.initialWhPerKm = consumption; next.reservePercent = reserve
-        let changedPack = nominal != nominalAh || usable != usableAh || volts != nominalV || chemistry != self.chemistry
+        next.seriesCells = series.flatMap { (1...60).contains($0) ? $0 : nil }
+        let changedPack = nominal != nominalAh || usable != usableAh || volts != nominalV || chemistry != self.chemistry || next.seriesCells != seriesCells
         if changedPack {
-            next.learnedVoltagePoints = nil
+            next.learnedVoltagePoints = nil; next.provisionalSOC = nil
             next.remainingAh = nil; next.lastAnchor = nil; next.lastSample = nil
             next.recentWh = 0; next.recentKm = 0; next.observedKm = 0
             next.restVoltage = nil; next.restAt = nil; next.possibleCharge = false; next.uncertainCoverage = false
@@ -280,7 +283,7 @@ struct EMTBatteryEstimate: Codable {
         if next.valid { self = next }
     }
     mutating func learnVoltage(volts: Double) {
-        guard let soc, lastAnchor != nil, !uncertainCoverage, !possibleCharge,
+        guard let soc, lastAnchor != nil, provisionalSOC != true, !uncertainCoverage, !possibleCharge,
               volts.isFinite, (1...160).contains(volts) else { return }
         let percent = soc * 100
         var points = (learnedVoltagePoints ?? []).filter {
@@ -312,11 +315,71 @@ struct EMTBatteryEstimate: Codable {
         }
         return nil
     }
+    // Generic, illustrative rested-cell curves; never used as BMS measurements or limits.
+    // Approximate profile only; LiFePO4 plateau, temperature and load create large uncertainty.
+    var effectiveSeriesCells: Int? {
+        if let seriesCells, (1...60).contains(seriesCells) { return seriesCells }
+        let nominalCell: Double
+        switch chemistry {
+        case "LiFePO4": nominalCell = 3.2
+        case "Li-ion NMC/NCA": nominalCell = 3.7
+        case "Piombo": nominalCell = 2.0
+        default: return nil
+        }
+        let ratio = nominalV / nominalCell
+        guard ratio.isFinite, (1...60).contains(ratio), abs(ratio - ratio.rounded()) <= 0.30 else { return nil }
+        return Int(ratio.rounded())
+    }
+    func initialVoltageProposal(volts: Double) -> Double? {
+        guard volts.isFinite, let cells = effectiveSeriesCells else { return nil }
+        let v = volts / Double(cells)
+        let curve: [(Double, Double)]
+        let plausible: ClosedRange<Double>
+        switch chemistry {
+        case "LiFePO4":
+            curve = [(2.95, 5), (3.20, 10), (3.25, 25), (3.28, 40), (3.30, 55), (3.32, 70), (3.34, 85), (3.45, 95)]
+            plausible = 2.5...3.7
+        case "Li-ion NMC/NCA":
+            curve = [(3.2, 5), (3.5, 10), (3.60, 20), (3.70, 40), (3.80, 60), (3.95, 80), (4.15, 95)]
+            plausible = 2.5...4.25
+        case "Piombo":
+            curve = [(1.95, 5), (2.00, 25), (2.04, 50), (2.08, 75), (2.13, 95)]
+            plausible = 1.65...2.5
+        default: return nil
+        }
+        guard plausible.contains(v) else { return nil }
+        if v <= curve[0].0 { return curve[0].1 }
+        if let last = curve.last, v >= last.0 { return last.1 }
+        for (lo, hi) in zip(curve, curve.dropFirst()) where v >= lo.0 && v <= hi.0 {
+            return lo.1 + (v - lo.0) / (hi.0 - lo.0) * (hi.1 - lo.1)
+        }
+        return nil
+    }
+    @discardableResult
+    mutating func seedSOC(volts: Double, at: Date) -> Bool {
+        guard soc == nil, let percent = voltageProposal(volts: volts) ?? initialVoltageProposal(volts: volts) else { return false }
+        synchronize(percent: percent, at: at)
+        provisionalSOC = true
+        uncertainCoverage = true
+        return true
+    }
+    // Only at a qualifying rest interval; limit corrections to avoid voltage-induced jumps.
+    @discardableResult
+    mutating func refineSOC(volts: Double, at: Date) -> Bool {
+        if soc == nil { return seedSOC(volts: volts, at: at) }
+        guard provisionalSOC == true || uncertainCoverage || possibleCharge, let soc else { return false }
+        let learned = voltageProposal(volts: volts)
+        guard let target = learned ?? initialVoltageProposal(volts: volts) else { return false }
+        let weight = learned != nil ? 0.20 : (chemistry == "LiFePO4" ? 0.05 : 0.10)
+        let delta = min(3.0, max(-3.0, (target - soc * 100) * weight))
+        remainingAh = min(usableAh, max(0, usableAh * (soc * 100 + delta) / 100))
+        return true
+    }
     mutating func synchronize(percent: Double, at: Date) {
         guard percent.isFinite, (0...100).contains(percent) else { return }
         remainingAh = usableAh * percent / 100
         lastAnchor = at; lastSample = nil
-        possibleCharge = false; uncertainCoverage = false
+        possibleCharge = false; uncertainCoverage = false; provisionalSOC = false
         restVoltage = nil; restAt = nil
     }
     mutating func integrateCharge(amps: Double, seconds: Double, at: Date) {
@@ -433,12 +496,12 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
         }
     }
     func configureBattery(nominal: Double, usable: Double, volts: Double, chemistry: String,
-                          consumption: Double, reserve: Double) {
+                          consumption: Double, reserve: Double, series: Int? = nil) {
         cancelAutomaticSOC(message: "Configurazione modificata")
         autoEstimateMessage = ""
         passiveRest.reset()
         batteryEstimate.configure(nominal: nominal, usable: usable, volts: volts,
-                                  chemistry: chemistry, consumption: consumption, reserve: reserve)
+                                  chemistry: chemistry, consumption: consumption, reserve: reserve, series: series)
         if batteryEstimate.lastAnchor == nil {
             chargeSample = nil; rangeSample = nil; previousRest = nil
         }
@@ -457,9 +520,12 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
         guard telemetryActive, accessLevel == 4 else {
             autoEstimateMessage = "Collega la centralina prima di avviare la stima."; return
         }
+        if batteryEstimate.soc == nil, let voltage, let vt = voltageAt, Date().timeIntervalSince(vt) <= 3 {
+            if batteryEstimate.seedSOC(volts: voltage, at: Date()) { persistBattery(force: true) }
+        }
         requestedRest.reset()
         autoEstimateSeconds = 60
-        autoEstimateMessage = "Scooter fermo · acquisizione in corso"
+        autoEstimateMessage = "Affinamento facoltativo · scooter fermo"
         autoStarted = ProcessInfo.processInfo.systemUptime
         autoEstimateRunning = true
     }
@@ -489,6 +555,9 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
               rpm.isFinite, amps.isFinite else {
             invalidateRest("Attendo dati CAN aggiornati"); return
         }
+        if batteryEstimate.seedSOC(volts: voltage, at: now) {
+            persistBattery(force: true)
+        }
         guard abs(rpm) <= 1 else { invalidateRest("Scooter in movimento"); return }
         guard abs(amps) <= lowLoadLimit else {
             invalidateRest(String(format: "Carico %.1f A · limite %.1f A", abs(amps), lowLoadLimit)); return
@@ -501,6 +570,7 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
             batteryEstimate.observeRest(volts: mean, at: now, previous: restChecked ? nil : previousRest)
             restChecked = true
             batteryEstimate.learnVoltage(volts: mean)
+            _ = batteryEstimate.refineSOC(volts: mean, at: now)
             passiveRest.reset()
             persistBattery()
         }
@@ -517,16 +587,18 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
         autoEstimateRunning = false; autoStarted = nil; autoEstimateSeconds = 0
         if !batteryEstimate.uncertainCoverage, !batteryEstimate.possibleCharge, let soc = batteryEstimate.soc {
             autoEstimateMessage = String(format: "Carica già stimata dal CAN: ~%.0f%%", soc * 100)
-        } else if let percent = batteryEstimate.voltageProposal(volts: mean) {
-            applyAutomaticSOC(percent: percent)
-            autoEstimateMessage = String(format: "Stima aggiornata: ~%.0f%% · indicativa", percent)
+        } else if let soc = batteryEstimate.soc {
+            autoEstimateMessage = String(format: "Stima corrente: ~%.0f%% · affinamento progressivo", soc * 100)
+        } else if batteryEstimate.seedSOC(volts: mean, at: now), let soc = batteryEstimate.soc {
+            persistBattery(force: true)
+            autoEstimateMessage = String(format: "Stima iniziale: ~%.0f%% · indicativa", soc * 100)
         } else {
-            autoEstimateMessage = String(format: "Misura completata (%.1f V). Dati appresi insufficienti: usa Pieno dopo la ricarica o una %% nota.", mean)
+            autoEstimateMessage = "Verifica chimica, celle in serie e tensione reale del pacco."
         }
     }
     func applyAutomaticSOC(percent: Double) {
         batteryEstimate.synchronize(percent: percent, at: Date())
-        batteryEstimate.uncertainCoverage = true
+        batteryEstimate.uncertainCoverage = true; batteryEstimate.provisionalSOC = true
         chargeSample = nil; rangeSample = nil; previousRest = nil
         passiveRest.reset()
         persistBattery(force: true)
