@@ -9,6 +9,17 @@ L'aggiornamento usa il `GITHUB_TOKEN` del workflow, con privilegi limitati. Se `
 ## Registro automatico
 
 <!-- BUILD_HISTORY_AUTO_START -->
+<!-- EMT_RUN:47863571008:ATTEMPT:1 -->
+### 2026-12-07T16:12:41Z — CI #511 · main · tentativo 1
+
+- **Esecuzione:** [GitHub Actions 47863571008](https://github.com/gulinodesign-maker/EMT/actions/runs/47863571008); avvio 2026-12-07T16:12:41Z UTC; aggiornamento finale 2026-12-07T16:18:57Z UTC; registrazione 2026-12-07T16:19:14+00:00 UTC; evento push.
+- **Commit:** [0f40f7409496](https://github.com/gulinodesign-maker/EMT/commit/0f40f7409496a52e70ceeacb526af0fb012d305d); versione **1.0**; build **151**.
+- **Esito workflow:** **SUCCESS**.
+- **Test automatici:** Controlli strutturali Python: **RIUSCITO**; Test protocollo JK Bluetooth (sola lettura): **RIUSCITO**; Test barre dinamiche: **RIUSCITO**.
+- **Compilazione simulatore:** **RIUSCITO**.
+- **Errori rilevati:** Nessun passaggio fallito riportato dall'API GitHub.
+- **File modificati nel commit:** Ecojumbo/Models/GPSRideManager.swift, STATO_PROGETTO.md, Tests/verify_trip151.py.
+
 <!-- EMT_RUN:47833100267:ATTEMPT:1 -->
 ### 2026-12-07T13:40:21Z — CI #510 · main · tentativo 1
 
