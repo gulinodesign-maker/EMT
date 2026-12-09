@@ -1,0 +1,21 @@
+name: Package EMT 152 source
+on:
+  push:
+    branches: [package-emt-152-download]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 71acd4c7d18abaf695bd556be24794fd847956ca
+          persist-credentials: false
+      - run: git archive --format=zip --prefix=EMT-build152/ --output=EMT-build152-Xcode.zip HEAD
+      - uses: actions/upload-artifact@v4
+        with:
+          name: EMT-build152-Xcode
+          path: EMT-build152-Xcode.zip
+          if-no-files-found: error
