@@ -280,8 +280,13 @@ private struct CANConnectionSettings: View {
     @EnvironmentObject private var sevcon: EMTSevconReader
     var body: some View {
         Section("Connessione") {
+            Picker("CAN", selection: Binding(get: { sevcon.canWiFi152 }, set: { sevcon.connectUsing152($0) })) {
+                Text("Bluetooth").tag(false)
+                Text("Wi-Fi").tag(true)
+            }
+            .pickerStyle(.segmented)
             HStack(spacing: 4) {
-                CANSetupTile(symbol: "antenna.radiowaves.left.and.right", title: "Bluetooth",
+                CANSetupTile(symbol: sevcon.canWiFi152 ? "wifi" : "antenna.radiowaves.left.and.right", title: sevcon.canWiFi152 ? "Wi-Fi" : "Bluetooth",
                              value: sevcon.bluetoothConnected ? "OK" : "Off",
                              connected: sevcon.bluetoothConnected)
                 CANSetupTile(symbol: "cpu", title: "Centralina",

@@ -1,0 +1,2 @@
+BUILD CANDIDATA 152 — sorgente non compilato su Xcode.
+CAN selezionabile Wi-Fi o Bluetooth dalla Home. Prima connessione Wi-Fi: rete ECOJUMBO-CAN nelle Impostazioni iOS. Richiede aggiornamento firmware Waveshare con handshake ECOJUMBO-CAN WIFI/1. Nessun dato simulato. Non pubblicata TestFlight. BMS Bluetooth e GPS invariati.

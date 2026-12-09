@@ -2913,9 +2913,17 @@ private struct GPSHeader: View {
 
                 }
                 if showsCAN {
-                    Button { sevcon.toggleSession() } label: {
+                    Menu {
+                        Button(sevcon.sessionButtonTitle) { sevcon.toggleSession() }
+                        Button { sevcon.connectUsing152(true) } label: {
+                            Label("Wi-Fi", systemImage: sevcon.canWiFi152 ? "checkmark" : "wifi")
+                        }
+                        Button { sevcon.connectUsing152(false) } label: {
+                            Label("Bluetooth", systemImage: sevcon.canWiFi152 ? "antenna.radiowaves.left.and.right" : "checkmark")
+                        }
+                    } label: {
                         HStack(spacing: 5) {
-                            Image(systemName: sevcon.sessionButtonSymbol)
+                            Image(systemName: sevcon.canWiFi152 ? "wifi" : "antenna.radiowaves.left.and.right")
                                 .symbolRenderingMode(.monochrome).foregroundStyle(Color.white)
                             Circle().fill(sevcon.telemetryActive ? Color.green : (sevcon.active && !sevcon.terminal ? Color.orange : Color.gray))
                                 .frame(width: max(5, h * 0.14), height: max(5, h * 0.14))

@@ -1,3 +1,7 @@
+## Build candidata 152 — CAN Wi-Fi/Bluetooth
+
+Selettore Home nel tasto connessione CAN e selettore Impostazioni; scelta persistente; TCP su rete Wi-Fi locale, handshake e ACK applicativi numerati, timeout e invalidazione sessione. Mantiene identità, firmware, autenticazione e letture della 151, trip, BMS e cockpit. Wi-Fi richiede firmware Waveshare compatibile non recuperato: non pubblicare prima di verifica Xcode, firmware e collaudo. Nessun passaggio automatico al Bluetooth. Connessione iniziale manuale alla rete ECOJUMBO-CAN; protocollo comune a SEVCON 86.
+
 ## Correzione compilazione 151
 
 Spostate le tre variabili di stato Trip CAN nella classe GPSRideManager; aggiunto controllo di regressione sulla posizione delle dichiarazioni. Numero build 151 invariato: il precedente tentativo non è arrivato all'upload Apple. Test su strada ancora necessario.

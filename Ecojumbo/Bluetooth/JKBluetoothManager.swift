@@ -1,5 +1,6 @@
 import Foundation
 import CoreBluetooth
+import Network
 import Combine
 
 struct NearbyPeripheral: Identifiable, Equatable {
@@ -462,6 +463,30 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
     @Published private(set) var peakRegen = 0.0
     @Published private(set) var active = false
     @Published private(set) var bluetoothConnected = false
+    @Published private(set) var canWiFi152 = UserDefaults.standard.bool(forKey: "ecojumbo.can.wifi152")
+    func connectUsing152(_ wifi: Bool) {
+        if canWiFi152 == wifi && active && !terminal { return }
+        stop()
+        canWiFi152 = wifi
+        UserDefaults.standard.set(wifi, forKey: "ecojumbo.can.wifi152")
+        start()
+    }
+    private lazy var wifi152 = WaveshareWiFiLink152(onReady: { [weak self] in
+        guard let self, self.active, self.canWiFi152 else { return }
+        self.bluetoothConnected = true
+        self.status = "Wi-Fi connesso · verifica firmware"
+        self.stage = 4; self.statusAck = false
+        self.send([0x0A, 0x12])
+    }, onMessage: { [weak self] data in
+        guard let self, self.active, self.canWiFi152 else { return }
+        self.processBridgeData152(data)
+    }, onAck: { [weak self] in
+        guard let self, self.active, self.canWiFi152 else { return }
+        self.processWriteAck152(nil)
+    }, onFailure: { [weak self] message in
+        guard let self, self.active, self.canWiFi152 else { return }
+        self.fail(message, reconnect: true)
+    })
     @Published private(set) var canIdentified = false
     @Published private(set) var accessLevel: Int?
     @Published private(set) var telemetryActive = false
@@ -707,6 +732,7 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
     }
     private func clearLink() {
         timer?.cancel(); timer = nil
+        wifi152.stop()
         central?.stopScan()
         if let peer {
             if let writer, stage != 0, peer.state == .connected {
@@ -738,8 +764,9 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
             previousRest = (volts, date)
         }
         restChecked = false
-        status = "Ricerca Waveshare"
-        central = CBCentralManager(delegate: self, queue: .main)
+        status = canWiFi152 ? "Connessione Wi-Fi · ECOJUMBO-CAN" : "Ricerca Waveshare"
+        if canWiFi152 { wifi152.start() }
+        else { central = CBCentralManager(delegate: self, queue: .main) }
         timer = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self, self.active else { return }
@@ -813,6 +840,7 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
         stage = 4; statusAck = false; send([0x0A, 0x12])
     }
     private func send(_ bytes: [UInt8]) {
+        if canWiFi152 { wifi152.send(bytes); return }
         if let peer, let writer { peer.writeValue(Data(bytes), for: writer, type: .withResponse) }
     }
     private func tick() {
@@ -889,8 +917,11 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
         answered = false; stage = 1; send([0x0A, 0x11, 1])
     }
     func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
-        guard active, peer === peripheral, characteristic.uuid == Self.tx else { return }
-        if error != nil { fail("Errore BLE · richiesta sospesa", reconnect: true); return }
+        guard active, !canWiFi152, peer === peripheral, characteristic.uuid == Self.tx else { return }
+        processWriteAck152(error)
+    }
+    private func processWriteAck152(_ error: Error?) {
+        if error != nil { fail("Errore bridge · richiesta sospesa", reconnect: true); return }
         if stage == 4 { statusAck = true; stage = 0; return }
         guard let p = pending else { return }
         switch stage {
@@ -905,8 +936,11 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
         if stage == 0 { pending = nil }
     }
     func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
-        guard active, peer === peripheral, characteristic.uuid == Self.rx, error == nil,
+        guard active, !canWiFi152, peer === peripheral, characteristic.uuid == Self.rx, error == nil,
               let data = characteristic.value else { return }
+        processBridgeData152(data)
+    }
+    private func processBridgeData152(_ data: Data) {
         if let info = String(data: data, encoding: .utf8) {
             if info.contains("SEVCON BLE CAN 1M RX TX READY") || info.contains("SEVCON 1M RX TX READY") {
                 if !ready {
@@ -1004,5 +1038,107 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
             }
         } else { fail("Formato SDO inatteso"); return }
         complete()
+    }
+}
+
+
+// Same TCP wire format as SEVCON Manager 86. Requires compatible Waveshare firmware.
+// No CAN command is acknowledged based on TCP delivery alone.
+@MainActor
+private final class WaveshareWiFiLink152 {
+    private var connection: NWConnection?
+    private var generation = UUID()
+    private var buffer = Data()
+    private var greeted = false
+    private var sequence: UInt32 = 0
+    private var pending: UInt32?
+    private var timeout: Task<Void, Never>?
+    private let onReady: () -> Void
+    private let onMessage: (Data) -> Void
+    private let onAck: () -> Void
+    private let onFailure: (String) -> Void
+    init(onReady: @escaping () -> Void, onMessage: @escaping (Data) -> Void,
+         onAck: @escaping () -> Void, onFailure: @escaping (String) -> Void) {
+        self.onReady = onReady; self.onMessage = onMessage
+        self.onAck = onAck; self.onFailure = onFailure
+    }
+    func start() {
+        stop()
+        let g = generation
+        let parameters = NWParameters.tcp
+        parameters.requiredInterfaceType = .wifi
+        let c = NWConnection(host: "192.168.4.1", port: 8765, using: parameters)
+        connection = c
+        c.stateUpdateHandler = { [weak self] state in
+            Task { @MainActor in
+                guard let self, self.generation == g else { return }
+                switch state {
+                case .ready: self.receive(g)
+                case .failed, .cancelled: self.fail("Wi-Fi Waveshare interrotto")
+                default: break
+                }
+            }
+        }
+        c.start(queue: .main)
+        armTimeout(g, seconds: 10)
+    }
+    func stop() {
+        generation = UUID(); timeout?.cancel(); timeout = nil
+        connection?.stateUpdateHandler = nil; connection?.cancel(); connection = nil
+        buffer.removeAll(); greeted = false; pending = nil; sequence = 0
+    }
+    private func fail(_ message: String) { stop(); onFailure(message) }
+    private func armTimeout(_ g: UUID, seconds: UInt64) {
+        timeout?.cancel()
+        timeout = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: seconds * 1_000_000_000) } catch { return }
+            guard let self, self.generation == g else { return }
+            self.fail("Timeout Wi-Fi Waveshare · comando non ripetuto")
+        }
+    }
+    func send(_ bytes: [UInt8]) {
+        guard let c = connection, greeted, pending == nil, !bytes.isEmpty, bytes.count <= 64 else {
+            fail("Wi-Fi Waveshare non pronto o comando pendente"); return
+        }
+        sequence &+= 1; let id = sequence; pending = id
+        let body = [UInt8(1), UInt8(truncatingIfNeeded: id >> 24), UInt8(truncatingIfNeeded: id >> 16), UInt8(truncatingIfNeeded: id >> 8), UInt8(truncatingIfNeeded: id)] + bytes
+        let packet = Data([UInt8(body.count >> 8), UInt8(body.count & 255)] + body)
+        let g = generation; armTimeout(g, seconds: 5)
+        c.send(content: packet, completion: .contentProcessed { [weak self] error in
+            if error != nil { Task { @MainActor in
+                guard let self, self.generation == g else { return }
+                self.fail("Errore invio Wi-Fi Waveshare")
+            } }
+        })
+    }
+    private func receive(_ g: UUID) {
+        connection?.receive(minimumIncompleteLength: 1, maximumLength: 4096) { [weak self] data, _, complete, error in
+            Task { @MainActor in
+                guard let self, self.generation == g else { return }
+                if complete || error != nil { self.fail("Wi-Fi Waveshare scollegato"); return }
+                if let data { self.buffer.append(data) }
+                while self.generation == g && self.buffer.count >= 2 {
+                    let n = Int(self.buffer[self.buffer.startIndex]) * 256 + Int(self.buffer[self.buffer.startIndex + 1])
+                    guard (1...512).contains(n) else { self.fail("Protocollo Wi-Fi incompatibile"); return }
+                    guard self.buffer.count >= n + 2 else { break }
+                    let b = Array(self.buffer.dropFirst(2).prefix(n)); self.buffer.removeFirst(n + 2)
+                    self.handle(b)
+                }
+                if self.generation == g { self.receive(g) }
+            }
+        }
+    }
+    private func handle(_ b: [UInt8]) {
+        guard greeted else {
+            guard b.first == 4, String(bytes: b.dropFirst(), encoding: .utf8) == "ECOJUMBO-CAN WIFI/1" else { fail("Firmware Wi-Fi Waveshare incompatibile"); return }
+            greeted = true; timeout?.cancel(); timeout = nil; onReady(); return
+        }
+        if b.first == 2, b.count > 1 { onMessage(Data(b.dropFirst())); return }
+        if b.first == 3, b.count == 6 {
+            let id = b[1...4].reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
+            guard pending == id, b[5] == 0 else { fail("Conferma Wi-Fi non valida"); return }
+            pending = nil; timeout?.cancel(); timeout = nil; onAck(); return
+        }
+        fail("Messaggio Wi-Fi non valido")
     }
 }
