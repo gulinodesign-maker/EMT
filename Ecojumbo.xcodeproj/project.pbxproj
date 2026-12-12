@@ -6,6 +6,7 @@ classes = {};
 objectVersion = 56;
 objects = {
 /* Begin PBXBuildFile section */
+		B10000000000000000000017 /* EMTCarPlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000017 /* EMTCarPlay.swift */; };
 		B10000000000000000000001 /* EcojumboApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000001 /* EcojumboApp.swift */; };
 		B10000000000000000000002 /* JKBluetoothManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000002 /* JKBluetoothManager.swift */; };
 		B10000000000000000000003 /* JKProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000003 /* JKProtocol.swift */; };
@@ -23,6 +24,7 @@ objects = {
 		B10000000000000000000015 /* EcoMusicCockpitPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000015 /* EcoMusicCockpitPanel.swift */; };
 /* End PBXBuildFile section */
 /* Begin PBXFileReference section */
+		A10000000000000000000017 /* EMTCarPlay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EMTCarPlay.swift; sourceTree = "<group>"; };
 		A10000000000000000000001 /* EcojumboApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EcojumboApp.swift; sourceTree = "<group>"; };
 		A10000000000000000000002 /* JKBluetoothManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bluetooth/JKBluetoothManager.swift; sourceTree = "<group>"; };
 		A10000000000000000000003 /* JKProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models/JKProtocol.swift; sourceTree = "<group>"; };
@@ -44,6 +46,7 @@ objects = {
 		C10000000000000000000001 = {isa = PBXGroup; children = (C10000000000000000000002, C10000000000000000000003, ); sourceTree = "<group>"; };
 		C10000000000000000000002 /* Ecojumbo */ = {isa = PBXGroup; children = (
 				A10000000000000000000001 /* EcojumboApp.swift */,
+				A10000000000000000000017 /* EMTCarPlay.swift */,
 				A10000000000000000000002 /* JKBluetoothManager.swift */,
 				A10000000000000000000003 /* JKProtocol.swift */,
 				A10000000000000000000004 /* RideSession.swift */,
@@ -73,6 +76,7 @@ objects = {
 /* Begin PBXSourcesBuildPhase section */
 		F10000000000000000000001 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (
 				B10000000000000000000001 /* EcojumboApp.swift in Sources */,
+				B10000000000000000000017 /* EMTCarPlay.swift in Sources */,
 				B10000000000000000000002 /* JKBluetoothManager.swift in Sources */,
 				B10000000000000000000003 /* JKProtocol.swift in Sources */,
 				B10000000000000000000004 /* RideSession.swift in Sources */,
@@ -130,10 +134,31 @@ objects = {
 				TARGETED_DEVICE_FAMILY = 1;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 			}; name = Release; };
+		E20000000000000000000005 /* Project CarPlay */ = {isa = XCBuildConfiguration; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; CLANG_ENABLE_OBJC_ARC = YES; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SDKROOT = iphoneos; SWIFT_COMPILATION_MODE = wholemodule; }; name = CarPlay; };
+		E20000000000000000000006 /* Target CarPlay */ = {isa = XCBuildConfiguration; buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 153;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Ecojumbo/Info-CarPlay.plist;
+				CODE_SIGN_ENTITLEMENTS = Ecojumbo/EMTCarPlay.entitlements;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) EMT_CARPLAY";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks");
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = it.ecojumbo.battery;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SWIFT_VERSION = 5.0;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				TARGETED_DEVICE_FAMILY = 1;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+			}; name = CarPlay; };
 /* End XCBuildConfiguration section */
 /* Begin XCConfigurationList section */
-		E10000000000000000000001 /* Project build configuration list */ = {isa = XCConfigurationList; buildConfigurations = (E20000000000000000000001, E20000000000000000000002,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
-		E10000000000000000000002 /* Target build configuration list */ = {isa = XCConfigurationList; buildConfigurations = (E20000000000000000000003, E20000000000000000000004,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		E10000000000000000000001 /* Project build configuration list */ = {isa = XCConfigurationList; buildConfigurations = (E20000000000000000000001, E20000000000000000000002, E20000000000000000000005,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		E10000000000000000000002 /* Target build configuration list */ = {isa = XCConfigurationList; buildConfigurations = (E20000000000000000000003, E20000000000000000000004, E20000000000000000000006,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 /* End XCConfigurationList section */
 };
 rootObject = D10000000000000000000002;

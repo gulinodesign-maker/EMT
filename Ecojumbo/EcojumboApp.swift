@@ -19,7 +19,7 @@ enum EcojumboOrientationPolicy {
         cockpitOnly = newCockpitOnly
 
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
-            guard scene.activationState != .background else { continue }
+            guard scene.session.role == .windowApplication, scene.activationState != .background else { continue }
             for window in scene.windows {
                 window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
             }
@@ -43,9 +43,15 @@ final class EcojumboOrientationAppDelegate: NSObject, UIApplicationDelegate {
 struct EcojumboApp: App {
     @UIApplicationDelegateAdaptor(EcojumboOrientationAppDelegate.self) private var orientationDelegate
     @Environment(\.scenePhase) private var scenePhase
+    #if EMT_CARPLAY
+    @StateObject private var bluetooth = EMTCarPlayServices.shared.bluetooth
+    @StateObject private var gps = EMTCarPlayServices.shared.gps
+    @StateObject private var sevcon = EMTCarPlayServices.shared.sevcon
+    #else
     @StateObject private var bluetooth = JKBluetoothManager()
     @StateObject private var gps = GPSRideManager()
     @StateObject private var sevcon = EMTSevconReader()
+    #endif
     @AppStorage("ecojumbo.vehicle.mode") private var vehicleMode = EcoVehicleMode.bms.rawValue
     @StateObject private var powerMotion = EcoPowerMotionManager()
     @State private var resumeCANAfterBackground = false
@@ -78,6 +84,9 @@ struct EcojumboApp: App {
                         }
                     } else if phase == .background {
                         powerMotion.stop()
+                        #if EMT_CARPLAY
+                        if EMTCarPlayServices.shared.isConnected { return }
+                        #endif
                         resumeCANAfterBackground = sevcon.active && !sevcon.terminal && sevcon.accessLevel == 4
                         sevcon.stop()
                     } else {
@@ -87,6 +96,9 @@ struct EcojumboApp: App {
                 .onDisappear {
                     UIApplication.shared.isIdleTimerDisabled = false
                     powerMotion.stop()
+                    #if EMT_CARPLAY
+                    if EMTCarPlayServices.shared.isConnected { return }
+                    #endif
                     sevcon.stop()
                 }
         }
