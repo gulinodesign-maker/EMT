@@ -9,3 +9,6 @@ Workflow Xcode Cloud: selezionare schema Ecojumbo-CarPlay, branch feature/carpla
 Test necessari: compilazione SDK iOS reale, avvio SwiftUI iPhone, connessione/disconnessione CarPlay, schermo bloccato, BMS e CAN, perdita dati e valori scaduti, riattivazione iPhone. La modalità bluetooth-central non garantisce polling CAN continuo in background; non considerare il display sostitutivo del tachimetro omologato. Non ancora compilato o verificato su dispositivo.
 
 Riferimento Apple: https://developer.apple.com/documentation/carplay/preparing-your-ios-app-for-carplay-development
+
+## Preparazione build 157
+Il 13 dicembre 2026 l'utente ha mostrato la conferma Apple del diritto CarPlay Driving Task App e la spunta attiva sul Bundle ID it.ecojumbo.battery. Sul solo branch feature/carplay-emt anche lo schema ordinario Ecojumbo usa CarPlay per Archive, così un workflow Xcode Cloud esistente che archivia Ecojumbo non esclude il permesso. Debug e il branch main restano invariati. CURRENT_PROJECT_VERSION impostato a 157 come candidato successivo alla 156 installata dall'utente; confermare disponibilità e numero successivo Xcode Cloud in App Store Connect. Non ancora archiviato, firmato né testato.
