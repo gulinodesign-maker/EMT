@@ -12,3 +12,6 @@ Riferimento Apple: https://developer.apple.com/documentation/carplay/preparing-y
 
 ## Preparazione build 157
 Il 13 dicembre 2026 l'utente ha mostrato la conferma Apple del diritto CarPlay Driving Task App e la spunta attiva sul Bundle ID it.ecojumbo.battery. Sul solo branch feature/carplay-emt anche lo schema ordinario Ecojumbo usa CarPlay per Archive, così un workflow Xcode Cloud esistente che archivia Ecojumbo non esclude il permesso. Debug e il branch main restano invariati. CURRENT_PROJECT_VERSION impostato a 157 come candidato successivo alla 156 installata dall'utente; confermare disponibilità e numero successivo Xcode Cloud in App Store Connect. Non ancora archiviato, firmato né testato.
+
+## Candidato 158
+La 157 è stata aperta sul display reale dall'utente. Il nuovo layout offre quattro pagine CarPlay native: Cockpit, Batteria, Viaggio, Connessione. Tab bar se supportata, griglia altrimenti. Aggiornamento ogni 2 s, dati CAN scaduti nascosti anche in caso di sospensione del polling. Nessun comando di scrittura o configurazione avanzata aggiunto. Mappa interattiva, grafica SwiftUI, temi e impostazioni dettagliate non fanno parte del supporto Driving Task. Il cockpit iPhone resta invariato; il funzionamento reale di BLE/CAN e la compilazione della 158 non sono ancora verificati. Numero candidato; Xcode Cloud assegna il numero effettivo.

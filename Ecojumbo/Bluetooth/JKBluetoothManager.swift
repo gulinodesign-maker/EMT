@@ -682,6 +682,19 @@ final class EMTSevconReader: NSObject, ObservableObject, @preconcurrency CBCentr
               abs(v.timeIntervalSince(c)) <= 1.5 else { return nil }
         return voltage * current
     }
+    // Independently expire samples even if iOS suspended the CAN polling timer.
+    func carPlayLiveValues(now: Date) -> (rpm: Double?, voltage: Double?, current: Double?, watts: Double?) {
+        func fresh(_ date: Date?) -> Bool {
+            guard let date else { return false }
+            return (0...3).contains(now.timeIntervalSince(date))
+        }
+        guard bluetoothConnected, accessLevel == 4 else { return (nil, nil, nil, nil) }
+        let r = fresh(rpmAt) ? rpm : nil
+        let v = fresh(voltageAt) ? voltage : nil
+        let c = fresh(currentAt) ? current : nil
+        return (r, v, c, v != nil && c != nil ? watts : nil)
+    }
+
     func speed(circumference: Double) -> Double? {
         guard circumference.isFinite, (0.5...3.5).contains(circumference) else { return nil }
         return rpm.map { abs($0) * circumference * 0.06 }
