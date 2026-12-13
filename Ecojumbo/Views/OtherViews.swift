@@ -526,6 +526,8 @@ struct EcoSettingsView: View {
     @EnvironmentObject private var sevcon: EMTSevconReader
     @AppStorage("ecojumbo.can.circumference") private var canCircumference: Double = 0.4862 * Double.pi
     @AppStorage("ecojumbo.can.useGPS") private var canUseGPS = false
+    @AppStorage("ecojumbo.can.drawScaleKW") private var drawScaleKW = 10.0
+    @AppStorage("ecojumbo.can.regenScaleKW") private var regenScaleKW = 5.0
     @EnvironmentObject private var gps: GPSRideManager
     @EnvironmentObject private var bluetooth: JKBluetoothManager
     @EnvironmentObject private var powerMotion: EcoPowerMotionManager
@@ -713,6 +715,12 @@ struct EcoSettingsView: View {
             }
             if vehicleMode == EcoVehicleMode.sevcon.rawValue {
                 CANConnectionSettings()
+                Section("Scala potenza tachimetro") {
+                    CANValueWheel(title: "Potenza massima erogata", unit: "kW", value: $drawScaleKW, lower: 0.5, upper: 100, step: 0.5)
+                    CANValueWheel(title: "Potenza massima rigenerata", unit: "kW", value: $regenScaleKW, lower: 0.5, upper: 100, step: 0.5)
+                    Text("Solo fondoscala grafico, non modifica la centralina.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 CANBatteryEstimateSettings()
             }
             if vehicleMode == EcoVehicleMode.universal.rawValue {
@@ -844,15 +852,8 @@ struct EcoSettingsView: View {
                 }
                 Stepper("Velocità massima veicolo: \(Int(vehicleSpeedMaxKmh)) km/h",
                         value: $vehicleSpeedMaxKmh, in: 30...240, step: 5)
-                Toggle("Colore speciale oltre il limite", isOn: $speedLimitColorEnabled)
-                Stepper("Cambio colore da: \(Int(speedColorThresholdKmh)) km/h",
-                        value: $speedColorThresholdKmh,
-                        in: 10...vehicleSpeedMaxKmh, step: 5)
-                    .disabled(!speedLimitColorEnabled)
-                EcoInfoIcon(title: "Limite velocità",
-                    message: speedLimitColorEnabled
-                        ? "Al limite prevale il colore scelto nel tema. È un avviso grafico, non un limitatore."
-                        : "Avviso limite spento. Il LED segue i sensori inerziali o i watt BMS reali.")
+                Text("La barra circolare indica solo la potenza. Fondoscala in Veicolo → CAN.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         case .power:
             Section("Sorgente automatica") {

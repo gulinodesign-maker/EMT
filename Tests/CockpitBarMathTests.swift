@@ -17,6 +17,15 @@ import Foundation
         assert(CockpitBarMath.unit(70, maximum: 0) == nil)
         assert(CockpitBarMath.odometerCycle(nil, cycle: 1000) == nil)
         assert(CockpitBarMath.odometerCycle(100, cycle: 0) == nil)
-        print("OK — 6 barre reali, normalizzazione, saturazione, misura mancante")
+        assert(near(CockpitBarMath.signedPowerFraction(2500, drawKW: 10, regenKW: 5), 0.25))
+        assert(near(CockpitBarMath.signedPowerFraction(-2500, drawKW: 10, regenKW: 5), -0.5))
+        assert(near(CockpitBarMath.signedPowerFraction(20_000, drawKW: 10, regenKW: 5), 1))
+        assert(near(CockpitBarMath.signedPowerFraction(-8000, drawKW: 10, regenKW: 5), -1))
+        assert(near(CockpitBarMath.signedPowerFraction(0, drawKW: 10, regenKW: 5), 0))
+        assert(CockpitBarMath.signedPowerFraction(nil, drawKW: 10, regenKW: 5) == nil)
+        assert(CockpitBarMath.signedPowerFraction(.nan, drawKW: 10, regenKW: 5) == nil)
+        assert(CockpitBarMath.signedPowerFraction(-1000, drawKW: 10, regenKW: 0) == nil)
+        assert(CockpitBarMath.signedPowerFraction(1000, drawKW: .infinity, regenKW: 5) == nil)
+        print("OK — barre, potenza bidirezionale, saturazione, misura mancante")
     }
 }

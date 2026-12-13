@@ -673,8 +673,8 @@ struct EcoThemePalette: Codable, Equatable {
         "Tonalità centrale delle barre di telemetria.",
         "Tonalità brillante delle barre di telemetria.",
         "Ruolo kW storico conservato nei temi salvati, ora unificato con il colore Energia in entrata.",
-        "Colore B del LED cursore velocità quando il BMS scarica o l'iPhone accelera.",
-        "Colore A del LED cursore velocità quando il BMS carica o l'iPhone decelera.",
+        "Colore del semiarco destro per potenza elettrica erogata nei temi personalizzati.",
+        "Colore del semiarco sinistro per potenza elettrica rigenerata nei temi personalizzati.",
         "Colore LED del cursore velocità quando il movimento è stabile.",
         "Cifre grandi della velocità GPS al centro.",
         "Freccia e distanza della prossima svolta verso destra.",
@@ -1332,8 +1332,7 @@ private struct EcoThemeEditorView: View {
                         } else if selectedGroup == 1 {
                             glowRoleSection("Anelli", roles: [1, 21, 22, 2])
                             colorRoleSection("Metallo e numeri", roles: [3, 11])
-                            glowRoleSection("LED velocità · inerzia", roles: [10, 14, 18, 17])
-                            glowRoleSection("LED potenza · BMS", roles: [8, 9])
+                            glowRoleSection("LED potenza · CAN / BMS", roles: [8, 9])
                             altitudeGraphTile()
                         } else if selectedGroup == 2 {
                             glowRoleSection("Barre telemetria", roles: [4, 5, 6])

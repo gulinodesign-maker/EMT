@@ -101,7 +101,7 @@ objects = {
 		E20000000000000000000003 /* Target Debug */ = {isa = XCBuildConfiguration; buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 158;
+				CURRENT_PROJECT_VERSION = 159;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Ecojumbo/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -119,7 +119,7 @@ objects = {
 		E20000000000000000000004 /* Target Release */ = {isa = XCBuildConfiguration; buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 158;
+				CURRENT_PROJECT_VERSION = 159;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Ecojumbo/Info.plist;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -138,7 +138,7 @@ objects = {
 		E20000000000000000000006 /* Target CarPlay */ = {isa = XCBuildConfiguration; buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 158;
+				CURRENT_PROJECT_VERSION = 159;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Ecojumbo/Info-CarPlay.plist;
 				CODE_SIGN_ENTITLEMENTS = Ecojumbo/EMTCarPlay.entitlements;

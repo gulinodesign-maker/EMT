@@ -9,6 +9,16 @@ enum CockpitBarMath {
         return Swift.min(1, Swift.max(0, (value - minimum) / (maximum - minimum)))
     }
 
+    /// Potenza con segno: positiva erogazione (destra), negativa recupero (sinistra).
+    static func signedPowerFraction(_ watts: Double?, drawKW: Double, regenKW: Double) -> Double? {
+        guard let watts, watts.isFinite else { return nil }
+        if watts == 0 { return 0 }
+        let limit = watts > 0 ? drawKW : regenKW
+        guard limit.isFinite, limit > 0, (limit * 1000).isFinite else { return nil }
+        let fraction = min(1, abs(watts) / (limit * 1000))
+        return watts > 0 ? fraction : -fraction
+    }
+
     /// Il contachilometri non ha un massimo assoluto. La barra mostra
     /// l'avanzamento nell'intervallo configurabile (di default 1.000 km).
     static func odometerCycle(_ kilometers: Double?, cycle: Double) -> Double? {

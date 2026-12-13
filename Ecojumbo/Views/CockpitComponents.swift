@@ -1078,8 +1078,7 @@ private struct GaugeArc: Shape {
     }
 }
 
-// Tacche della velocità: nessun numero predefinito da 0 a 120.
-// Il LED rosso sottostante indica la quota della scala già percorsa.
+// Tacche del quadrante simmetriche rispetto allo zero di potenza a ore 12.
 private struct SpeedScaleTicks: View {
     @Environment(\.colorScheme) private var colorScheme
     let d: CGFloat
@@ -1119,91 +1118,77 @@ private struct SpeedScaleTicks: View {
     }
 }
 
-/// Stream LED ARANCIONE progressivo: accesa solo quando esiste una misura GPS valida.
-/// L'arco è posto all'interno delle tacche bianche, sotto le due corone segmentate.
-/// Il punto luminoso segue la punta effettiva dell'arco; a 0 km/h resta spento.
-// Il LED segue la velocità GPS ma la scelta del colore arriva da
-// Core Motion oppure dai watt JK reali, mai dai delta velocità GPS.
-private struct SpeedLEDStream: View {
+/// Barra di sola potenza reale. Zero a ore 12.
+private struct PowerLEDStream: View {
     let d: CGFloat
-    let speed: Double?
-    let powerFlow: EcoPowerFlow
-    let usesBMS: Bool
-    @AppStorage("ecojumbo.bars.vehicleSpeedMaxKmh") private var vehicleSpeedMaxKmh = 120.0
-    @AppStorage("ecojumbo.bars.speedColorThresholdKmh") private var speedColorThresholdKmh = 80.0
-    @AppStorage("ecojumbo.bars.speedLimitColorEnabled") private var speedLimitColorEnabled = true
-
-    private var colorRole: Int {
-        switch powerFlow {
-        case .incoming: return usesBMS ? 9 : 14  // BMS in / inerzia decel
-        case .outgoing: return usesBMS ? 8 : 18  // BMS out / inerzia accel
-        case .neutral:
-            if speedLimitColorEnabled, let speed, speed.isFinite,
-               speed >= min(max(30, vehicleSpeedMaxKmh), max(10, speedColorThresholdKmh)) {
-                return 17
-            }
-            return 10
-        }
-    }
-
-    private var ledColor: Color {
-        switch colorRole {
-        case 9: return CockpitTheme.recoveryRingAccent
-        case 8: return CockpitTheme.dischargeAccent
-        case 14: return CockpitTheme.decelerationAccent   // azzurro
-        case 18: return CockpitTheme.accelerationAccent   // arancione
-        case 17: return CockpitTheme.speedLimitAccent
-        default: return CockpitTheme.speedLEDAccent
-        }
-    }
-    private var illumination: Double {
-        CockpitTheme.glowForRole(colorRole)
-    }
-
-    private var progress: Double? {
-        guard let speed, speed.isFinite, speed >= 0 else { return nil }
-        return min(1, max(0, speed / max(30, vehicleSpeedMaxKmh)))
-    }
+    let watts: Double?
+    let theme: CockpitTheme
+    @AppStorage("ecojumbo.can.drawScaleKW") private var drawScaleKW = 10.0
+    @AppStorage("ecojumbo.can.regenScaleKW") private var regenScaleKW = 5.0
 
     var body: some View {
+        let fraction = CockpitBarMath.signedPowerFraction(watts, drawKW: drawScaleKW, regenKW: regenScaleKW)
+        PowerLEDArc(d: d, signedFraction: fraction ?? 0, theme: theme)
+            .animation(fraction == nil ? nil : .easeInOut(duration: 0.38), value: fraction)
+            .accessibilityLabel(watts.flatMap { value in
+                value.isFinite ? String(format: "Potenza %@ %.2f kW", value < 0 ? "rigenerata" : "erogata", abs(value) / 1000) : nil
+            } ?? "Potenza non disponibile")
+    }
+}
+
+// Arco e pallino condividono la frazione animabile con segno.
+private struct PowerLEDArc: View, Animatable {
+    let d: CGFloat
+    var signedFraction: Double
+    let theme: CockpitTheme
+    var animatableData: Double {
+        get { signedFraction }
+        set { signedFraction = newValue }
+    }
+    private var recovering: Bool { signedFraction < 0 }
+    private var role: Int { recovering ? 9 : 8 }
+    private var ledColor: Color {
+        if theme.slotIndex != nil {
+            return recovering ? CockpitTheme.recoveryRingAccent : CockpitTheme.dischargeAccent
+        }
+        return Color(themeHex: recovering ? "#22C55E" : "#FA2B2E")
+    }
+    var body: some View {
+        let progress = min(1, abs(signedFraction))
+        let terminal = recovering ? 146.0 : 394.0
+        let illumination = theme.glow(for: role)
         ZStack {
-            // Anima inerte: si vede la forma della pista ma NON un valore simulato.
             GaugeArc(start: 146, end: 394)
                 .stroke(Color(red: 0.28, green: 0.11, blue: 0.02).opacity(0.28),
                         style: StrokeStyle(lineWidth: d * 0.009, lineCap: .round))
                 .frame(width: d * 0.722, height: d * 0.722)
-            if let progress, progress > 0 {
-                GaugeArc(start: 146, end: 394, fraction: progress)
+            if progress > 0 {
+                GaugeArc(start: 270, end: terminal, fraction: progress)
                     .stroke(ledColor.opacity(0.80 * illumination),
                             style: StrokeStyle(lineWidth: GPSInnerLED.haloWidth(d), lineCap: .round))
                     .blur(radius: GPSInnerLED.haloBlur(d))
                     .frame(width: d * 0.722, height: d * 0.722)
-                GaugeArc(start: 146, end: 394, fraction: progress)
+                GaugeArc(start: 270, end: terminal, fraction: progress)
                     .stroke(ledColor, style: StrokeStyle(lineWidth: GPSInnerLED.coreWidth(d), lineCap: .round))
                     .shadow(color: ledColor.opacity(0.94 * illumination),
                             radius: GPSInnerLED.outerBlur(d))
                     .frame(width: d * 0.722, height: d * 0.722)
-                GaugeArc(start: 146, end: 394, fraction: progress)
+                GaugeArc(start: 270, end: terminal, fraction: progress)
                     .stroke(Color.white.opacity(0.65),
                             style: StrokeStyle(lineWidth: GPSInnerLED.highlightWidth(d), lineCap: .round))
                     .frame(width: d * 0.722, height: d * 0.722)
-                let angle = (146 + 248 * progress) * Double.pi / 180
+                let angle = (270 + (terminal - 270) * progress) * Double.pi / 180
                 let radius = d * 0.361
-                let endPoint = CGPoint(x: d/2 + radius * CGFloat(Darwin.cos(angle)),
-                                       y: d/2 + radius * CGFloat(Darwin.sin(angle)))
                 Circle()
                     .fill(.white)
                     .frame(width: d * 0.020, height: d * 0.020)
                     .shadow(color: ledColor.opacity(illumination), radius: d * 0.027)
                     .shadow(color: ledColor.opacity(0.95 * illumination), radius: d * 0.014)
-                    .position(endPoint)
+                    .position(x: d / 2 + radius * CGFloat(Darwin.cos(angle)),
+                              y: d / 2 + radius * CGFloat(Darwin.sin(angle)))
             }
         }
         .frame(width: d, height: d)
-        .animation(.easeInOut(duration: 0.38), value: progress)
-        .accessibilityLabel(progress.map {
-            "LED velocità: \(Int(($0 * 100).rounded()))%, fonte potenza \(powerFlow == .incoming ? "ingresso" : (powerFlow == .outgoing ? "uscita" : "neutra"))"
-        } ?? "GPS non disponibile")
     }
 }
 
@@ -1271,8 +1256,10 @@ private struct OpenSpeedCluster: View {
     var showsPowerReadings: Bool = true
     var showsCircularPowerGauges: Bool = true // La Home conserva le corone.
     var maximizesGPSSpeedScale: Bool = false // Solo GPS, senza alterare la Home.
-    var powerFlow: EcoPowerFlow = .neutral
-    var powerFlowUsesBMS: Bool = false
+    private var signedWatts: Double? {
+        guard incomingPower != nil || outgoingPower != nil else { return nil }
+        return (outgoingPower ?? 0) - (incomingPower ?? 0)
+    }
     private var outerDiameterFactor: CGFloat {
         maximizesGPSSpeedScale ? GPSDialLayout.outerProfileDiameterFactor : 0.986
     }
@@ -1354,16 +1341,14 @@ private struct OpenSpeedCluster: View {
                             radius: d * 0.011)
 
                 }
-                // La striscia LED arancione della velocità richiede GPS valido.
+                // La barra luminosa dipende soltanto dai watt misurati.
                 if maximizesGPSSpeedScale {
-                    SpeedLEDStream(d: d, speed: speed, powerFlow: powerFlow,
-                                   usesBMS: powerFlowUsesBMS)
+                    PowerLEDStream(d: d, watts: signedWatts, theme: theme)
                         .scaleEffect(GPSDialLayout.speedScaleMagnification)
                     SpeedScaleTicks(d: d)
                         .scaleEffect(GPSDialLayout.speedScaleMagnification)
                 } else {
-                    SpeedLEDStream(d: d, speed: speed, powerFlow: powerFlow,
-                                   usesBMS: powerFlowUsesBMS)
+                    PowerLEDStream(d: d, watts: signedWatts, theme: theme)
                     SpeedScaleTicks(d: d)
                 }
 
@@ -1598,7 +1583,7 @@ private enum GPSContourStroke {
 
 // Costanti LED storiche, non più applicate ai tre contorni GPS.
 private enum GPSInnerLED {
-    // Stesse proporzioni dell'arco SpeedLEDStream: 0.034, 0.027,
+    // Stesse proporzioni dell'arco PowerLEDStream: 0.034, 0.027,
     // 0.015, 0.010, riflesso bianco 0.003 (non le barre BMS).
     static func haloWidth(_ size: CGFloat) -> CGFloat { size * 0.042 }
     static func haloBlur(_ size: CGFloat) -> CGFloat { size * 0.027 }
@@ -2008,8 +1993,7 @@ struct GPSCockpitDashboard: View {
                 return sample
             }()
             let flow = selectedPowerFlow(snapshot: live, at: now)
-            let usesBMS = vehicleMode == EcoVehicleMode.bms.rawValue
-                && live.map({ $0.power.isFinite }) == true
+            let ringCANWatts = isCAN ? sevcon.carPlayLiveValues(now: Date()).watts : nil
             ZStack {
                 CarbonBackdrop(theme: theme)
                 CockpitTopSoftShade()
@@ -2082,16 +2066,15 @@ struct GPSCockpitDashboard: View {
                 // La maschera segue esattamente le curve di GPSLowerContour.
                 ZStack {
                     OpenSpeedCluster(speed: selectedSpeed,
-                                     incomingPower: isCAN ? sevcon.watts.map { Swift.max(0, -$0) } : live.map { Swift.max(0, $0.power) },
-                                     outgoingPower: isCAN ? sevcon.watts.map { Swift.max(0, $0) } : live.map { Swift.max(0, -$0.power) },
+                                     incomingPower: isCAN ? ringCANWatts.map { Swift.max(0, -$0) } : live.map { Swift.max(0, $0.power) },
+                                     outgoingPower: isCAN ? ringCANWatts.map { Swift.max(0, $0) } : live.map { Swift.max(0, -$0.power) },
                                      theme: theme,
                                      showsOdometer: true,
                                      odometerKm: gps.hasOdometer ? gps.totalKm : nil,
                                      showsPowerReadings: false,
                                      showsCircularPowerGauges: false,
                                      maximizesGPSSpeedScale: true,
-                                     powerFlow: flow,
-                                     powerFlowUsesBMS: usesBMS || (isCAN && sevcon.watts != nil),
+
                                      navigationArrow: maneuverSymbol,
                                      navigationInstruction: navigation.guidanceInstruction,
                                      navigationDistance: navigation.isNavigating &&
