@@ -2187,7 +2187,7 @@ struct GPSCockpitDashboard: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Batteria completamente carica")
-                    .position(x: resetX + resetSide * 1.43, y: resetY - resetSide * 0.62)
+                    .position(x: resetX + resetSide * 1.10, y: resetY - resetSide * 0.62)
                     .zIndex(38)
                 }
 
